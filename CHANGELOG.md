@@ -11,6 +11,26 @@ adds features and stays compatible with existing sites. `./blog.sh version`
 prints what an installation is running.
 
 
+## 1.12.2.pre -- 2026-11-27
+
+NOTES for the 1.12.2 cycle, rewritten into the shape of the others before the tag.
+
+### Fixed
+
+- **`doctor`'s advice for a late post skipped the deploy** (#91, Pavel). For a post past its date under a live
+  scheduler, `scheduler_overdue_fix` said to run `ruby scripts/publish_scheduled.rb` by hand. That script does
+  not read `env.sh` -- the cron entry `scripts/publish-scheduled.sh` does -- so the run published the post,
+  built the site, deployed it nowhere with an info line and exit 0, and cleared `.deploy-pending`: nothing
+  retried, and the live site lacked the post. The advice now names `./scripts/publish-scheduled.sh` in all
+  three languages. Not done: a guard in `publish_scheduled.rb` itself (15 tests of the suite run it bare).
+- **The note on a list cut at the 50 newest posts was never seen in a terminal** (#90, Pavel). It was printed
+  before the menu, and the menu's first frame paints from the top of the window over it. It is now the menu's
+  header, drawn in every frame; piped, it is printed above the list as before.
+- **`doctor --online` called an engine ahead of every tag "the newest release"** (#89, Pavel). A clone in a
+  cycle (1.12.2.pre over v1.12.1) is no release. Now "The engine is up to date (1.12.2.pre)." -- cs "Engine je
+  aktuální (…)", de "Die Engine ist aktuell (…)".
+
+
 ## 1.12.1 -- 2026-11-25
 
 A small release from Pavel's first days on 1.12: Esc in the wizard goes straight back, the Archive's
