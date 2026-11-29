@@ -29,6 +29,17 @@ NOTES for the 1.12.2 cycle, rewritten into the shape of the others before the ta
 - **`doctor --online` called an engine ahead of every tag "the newest release"** (#89, Pavel). A clone in a
   cycle (1.12.2.pre over v1.12.1) is no release. Now "The engine is up to date (1.12.2.pre)." -- cs "Engine je
   aktuální (…)", de "Die Engine ist aktuell (…)".
+- **A tall picture in an article stood higher than the window, and a small one kept to the left** (Daniel). The
+  only rule was "no wider than the column": a phone's screenshot (918x2000) stood 1505px high on sean.cz, 1.67
+  windows, and a small picture stood left over a centred caption. A picture on its own in an article is now
+  whole, at most `min(78vh, 720px)` high and in the middle; a small one is not enlarged. Stylesheet only
+  (`site.css`), so older posts get it too; galleries, listings and lead images stay as they were, and a skin's
+  rule wins (Pictorial keeps its own limit). The width comes from the size in the markup through `attr()`; where
+  a browser cannot do that (WebKit on macOS 27.2.1), `width: auto` gives the same result, and a small portrait
+  picture moves the page as it loads. Measured in Edge and WebKit, the seven skins and sean.cz's own
+  stylesheet, three window sizes; Firefox not tried.
+  For install.md before the tag: the first deploy uploads every page once (the fingerprint of `site.css`).
+  Not done: a very long picture (780x3000) is 183px wide, and the lightbox holds it to the window's height too.
 
 
 ## 1.12.1 -- 2026-11-25

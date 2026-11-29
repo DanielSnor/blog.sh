@@ -87,6 +87,29 @@
 /* A wide table scrolls within itself instead of stretching the page. */
 .table-wrap { overflow-x: auto; margin: 1rem 0; }
 img, video { max-width: 100%; height: auto; }
+/* A picture on its own in an article fits the window as well, whole, and
+   stands in the middle of the column, as its caption does; a small one is
+   not enlarged. A phone's screenshot used to take the whole column and
+   stand 1.67 windows high. Only a figure right under an article's content:
+   a card and a gallery have heights of their own. :where() keeps it at the
+   weight of `img`, so any skin's rule wins.
+   The width comes from the size in the markup (attr()), so the picture's
+   place is kept while it loads. A browser that cannot read it there gets
+   `width: auto`, without which the height alone would squash the picture:
+   the result is the same, but some pictures move the page as they arrive. */
+:where(article .content > figure) > img {
+  display: block;
+  margin-inline: auto;
+  max-height: min(78vh, 720px);
+}
+@supports not (width: attr(width type(<number>))) {
+  :where(article .content > figure) > img { width: auto; }
+}
+@supports (width: attr(width type(<number>))) {
+  :where(article .content > figure) > img {
+    max-width: min(100%, calc(min(78vh, 720px) * attr(width type(<number>), 100) / attr(height type(<number>), 1)));
+  }
+}
 /* Words too: a bare address or a run of inline code longer than its column
    is broken rather than let push the page wider than a phone -- in a
    post's words and in a search result's, whatever the skin. Classic never
