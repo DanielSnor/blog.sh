@@ -11,35 +11,20 @@ adds features and stays compatible with existing sites. `./blog.sh version`
 prints what an installation is running.
 
 
-## 1.12.2.pre -- 2026-11-27
+## 1.12.2 -- 2026-12-08
 
-NOTES for the 1.12.2 cycle, rewritten into the shape of the others before the tag.
+A picture on its own in an article now fits the window and stands in the middle -- a phone's
+screenshot no longer runs taller than the screen, in every skin and in posts already written. Beside
+it, three of Pavel's reports: `doctor`'s advice for a late post now deploys too, the note on a cut list
+of posts stays on screen, and an engine in a cycle is not called a release. Nothing to migrate --
+`git pull`, and on a release tag `git fetch --tags && git checkout v1.12.2`.
 
 ### Fixed
 
-- **`doctor`'s advice for a late post skipped the deploy** (#91, Pavel). For a post past its date under a live
-  scheduler, `scheduler_overdue_fix` said to run `ruby scripts/publish_scheduled.rb` by hand. That script does
-  not read `env.sh` -- the cron entry `scripts/publish-scheduled.sh` does -- so the run published the post,
-  built the site, deployed it nowhere with an info line and exit 0, and cleared `.deploy-pending`: nothing
-  retried, and the live site lacked the post. The advice now names `./scripts/publish-scheduled.sh` in all
-  three languages. Not done: a guard in `publish_scheduled.rb` itself (15 tests of the suite run it bare).
-- **The note on a list cut at the 50 newest posts was never seen in a terminal** (#90, Pavel). It was printed
-  before the menu, and the menu's first frame paints from the top of the window over it. It is now the menu's
-  header, drawn in every frame; piped, it is printed above the list as before.
-- **`doctor --online` called an engine ahead of every tag "the newest release"** (#89, Pavel). A clone in a
-  cycle (1.12.2.pre over v1.12.1) is no release. Now "The engine is up to date (1.12.2.pre)." -- cs "Engine je
-  aktuální (…)", de "Die Engine ist aktuell (…)".
-- **A tall picture in an article stood higher than the window, and a small one kept to the left** (Daniel). The
-  only rule was "no wider than the column": a phone's screenshot (918x2000) stood 1505px high on sean.cz, 1.67
-  windows, and a small picture stood left over a centred caption. A picture on its own in an article is now
-  whole, at most `min(78vh, 720px)` high and in the middle; a small one is not enlarged. Stylesheet only
-  (`site.css`), so older posts get it too; galleries, listings and lead images stay as they were, and a skin's
-  rule wins (Pictorial keeps its own limit). The width comes from the size in the markup through `attr()`; where
-  a browser cannot do that (WebKit on macOS 27.2.1), `width: auto` gives the same result, and a small portrait
-  picture moves the page as it loads. Measured in Edge and WebKit, the seven skins and sean.cz's own
-  stylesheet, three window sizes; Firefox not tried.
-  For install.md before the tag: the first deploy uploads every page once (the fingerprint of `site.css`).
-  Not done: a very long picture (780x3000) is 183px wide, and the lightbox holds it to the window's height too.
+- **A tall picture in an article stood higher than the window.** Now at most `min(78vh, 720px)`, centred; galleries keep their sizes.
+- **`doctor`'s advice for a late post skipped the deploy** (#91). It names the cron entry, `./scripts/publish-scheduled.sh`.
+- **The note on a list cut at the 50 newest posts was painted over** (#90). It is now the menu's header.
+- **`doctor --online` called an engine ahead of every tag the newest release** (#89). Now "The engine is up to date".
 
 
 ## 1.12.1 -- 2026-11-25

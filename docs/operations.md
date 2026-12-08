@@ -2518,6 +2518,11 @@ anything is serving the queue at all, and it is what `./blog.sh doctor`
 reads to tell a queue that is simply waiting from one whose cron was
 never set up.
 
+To run the queue by hand -- what `doctor` advises for a post past its
+date -- run that same entry, `./scripts/publish-scheduled.sh`, not the
+Ruby script it calls: the entry reads `env.sh` first, and without it
+`scripts/publish_scheduled.rb` publishes and builds but deploys nowhere.
+
 A post is announced **after** the site is rebuilt and deployed, so the
 address in the toot never leads to a page that is not there yet -- as long
 as a build and a deploy take, which is minutes on a large archive or a cold
