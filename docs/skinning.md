@@ -179,7 +179,20 @@ whose medium is taller than wide, or square, is also
 .post-list-item--media-tall .content > figure:first-child img { max-height: 28rem; }
 ```
 
-The build charges the card's height budget those same 22rem, so a much
+In an article, a picture on its own (a `figure` right under `.content`) is
+shown whole, at most `min(78vh, 720px)` high, in the middle of its column;
+a smaller one is not enlarged. `site.css` says it with `:where()`, at the
+weight of `img` alone, so any rule of yours wins. To lift the limit, set
+both halves: `site.css` also works `max-width` out of the picture's size,
+so that its place is kept while it loads:
+
+```css
+article .content > figure > img { max-height: none; max-width: 100%; }
+```
+
+A gallery keeps its own sizes.
+
+On a card, the build charges the height budget those same 22rem, so a much
 smaller cap leaves room the card does not use and a much larger one lets
 the card run long; neither breaks anything. A lead card that leads with
 its picture stays `--lead` alone; a video post's lead with no picture to

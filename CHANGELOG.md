@@ -11,6 +11,22 @@ adds features and stays compatible with existing sites. `./blog.sh version`
 prints what an installation is running.
 
 
+## 1.12.2 -- 2026-12-08
+
+A picture on its own in an article now fits the window and stands in the middle -- a phone's
+screenshot no longer runs taller than the screen, in every skin and in posts already written. Beside
+it, three of Pavel's reports: `doctor`'s advice for a late post now deploys too, the note on a cut list
+of posts stays on screen, and an engine in a cycle is not called a release. Nothing to migrate --
+`git pull`, and on a release tag `git fetch --tags && git checkout v1.12.2`.
+
+### Fixed
+
+- **A tall picture in an article stood higher than the window.** Now at most `min(78vh, 720px)`, centred; galleries keep their sizes.
+- **`doctor`'s advice for a late post skipped the deploy** (#91). It names the cron entry, `./scripts/publish-scheduled.sh`.
+- **The note on a list cut at the 50 newest posts was painted over** (#90). It is now the menu's header.
+- **`doctor --online` called an engine ahead of every tag the newest release** (#89). Now "The engine is up to date".
+
+
 ## 1.12.1 -- 2026-11-25
 
 A small release from Pavel's first days on 1.12: Esc in the wizard goes straight back, the Archive's

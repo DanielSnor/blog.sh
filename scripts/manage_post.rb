@@ -8350,7 +8350,12 @@ def cancel_pick!
   abort t('cli.cancelled_empty')
 end
 
-def pick_from_list(posts, empty_message)
+#
+# `header` is said above the list. In a terminal it goes into the menu's
+# own frame, which paints from the top of the window on every keypress: a
+# line printed before the menu was the first thing its first frame wiped,
+# so it was never seen there (Pavel, #90).
+def pick_from_list(posts, empty_message, header: nil)
   abort "#{empty_message}\n\n" if posts.empty?
 
   # In a terminal: an arrow-key menu (digits still quick-select, typing
@@ -8362,13 +8367,14 @@ def pick_from_list(posts, empty_message)
     # (Pavel, #82).
     width = posts.size.to_s.length
     choice = Tui.menu(posts.each_with_index.map { |p, i| "#{(i + 1).to_s.rjust(width)}) #{summary_row(p)}" },
-                      hint: t('cli.menu_hint'), allow_text: true,
+                      hint: t('cli.menu_hint'), allow_text: true, header: Array(header),
                       text_prompt: t('cli.enter_number_or_slug'))
     cancel_pick! if choice.nil?
     puts
     return choice.is_a?(Integer) ? posts[choice][:slug] : choice
   end
 
+  Array(header).each { |line| puts line }
   posts.each_with_index do |p, i|
     puts "#{i + 1}) #{summary_row(p)}"
   end
@@ -8397,8 +8403,8 @@ def pick_slug_interactively
   # is: older posts are reached by their slug here or by searching in the
   # Archive.
   total = recent.length == RECENT_LIST_COUNT ? load_posts_summary.length : recent.length
-  puts t('cli.recent_only', shown: recent.length, total: total) if total > recent.length
-  pick_from_list(recent, t('cli.no_posts_to_pick'))
+  note = (t('cli.recent_only', shown: recent.length, total: total) if total > recent.length)
+  pick_from_list(recent, t('cli.no_posts_to_pick'), header: note)
 end
 
 # Lets `publish` be called with no slug: publishing an already-published post
