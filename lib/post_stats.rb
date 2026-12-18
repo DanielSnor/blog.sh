@@ -119,18 +119,21 @@ module PostStats
   # which address is unreadable in both places: fetch_one turns it into a
   # warning naming the post, and doctor into approval_probe_failed, which
   # quotes the message instead of accusing the credentials.
-  # A host the site does NOT say it announces on. Only ever true when the
-  # site names an instance and the post names a different one: with no
-  # instance configured there is nothing to compare against, and the
-  # archive's own URLs are then the only thing that knows where the
-  # announcements live. Compared without scheme or path, because both
-  # spellings turn up in configs written by hand.
+  # A host the site does NOT say it announces on: the site names an
+  # instance and the post names a different one. Compared without scheme,
+  # path, case, a trailing dot or the default port, because every one of
+  # those turns up in configs written by hand. With no instance configured
+  # the archive's own URLs are the only thing that knows where the
+  # announcements live -- unless the site announces on Bluesky now: then
+  # every toot is from before the switch, and a Mastodon token left behind
+  # is not sent to whatever server one of them names (fleet over 1.12.3).
   def foreign_host?(host)
     configured = SiteConfig.get('mastodon', 'instance').to_s
                            .sub(%r{\Ahttps?://}, '').sub(%r{/.*\z}, '').downcase
-    return false if configured.empty?
+    return !SiteConfig.get('bluesky', 'handle').nil? if configured.empty?
 
-    configured != host.to_s.downcase
+    bare = ->(h) { h.to_s.downcase.sub(/:443\z/, '').chomp('.') }
+    bare.(configured) != bare.(host)
   end
 
   # An address this engine cannot read is not "foreign": it goes on to
@@ -145,7 +148,36 @@ module PostStats
   # the token the answer cannot say what was favourited. What an earlier
   # run published about it stays.
   def left_alone?(entry)
-    !approval.nil? && entry[:kind] == :mastodon && foreign_toot?(entry[:key])
+    return false if approval.nil?
+
+    entry[:kind] == :mastodon ? foreign_toot?(entry[:key]) : foreign_skeet?(entry[:key])
+  end
+
+  # The Bluesky half of the same thing. A post made by another account --
+  # an earlier one this site announced from, or any account at all once the
+  # site no longer announces on Bluesky -- is read with THIS account's
+  # session, which liked none of its replies: every comment the author
+  # approved back then would be published as rejected. A move to another
+  # PDS or a new handle keeps the DID, so it is not one of these.
+  # Only asked with moderation on; an address that names nobody, or a DID
+  # with no session to compare it with, goes on to fetch_bluesky, which
+  # says what is wrong.
+  def foreign_skeet?(uri)
+    handle = SiteConfig.get('bluesky', 'handle').to_s.strip.delete_prefix('@').downcase
+    return true if handle.empty?
+
+    author = uri.to_s[%r{\Aat://([^/]+)/}, 1].to_s
+    return false if author.empty?
+    return author.downcase != handle unless author.start_with?('did:')
+
+    own = own_bluesky_did
+    !own.nil? && author != own
+  end
+
+  def own_bluesky_did
+    bluesky_session['did']
+  rescue StandardError
+    nil
   end
 
   def parse_toot_url!(url)
@@ -404,6 +436,9 @@ module PostStats
   # instead of the public AppView, which is the only way post.viewer.like
   # is filled in at all.
   def fetch_bluesky(uri)
+    # Another account's post (foreign_skeet?): what was published stays.
+    return nil if approval && foreign_skeet?(uri)
+
     path = "xrpc/app.bsky.feed.getPostThread?depth=10&uri=#{URI.encode_www_form_component(uri)}"
     data = if approval
              bluesky_authed_get(path)
@@ -682,6 +717,8 @@ module PostStats
     if foreign.positive?
       puts I18n.t(approval ? 'stats.foreign_left' : 'stats.foreign_anonymous', count: foreign)
     end
+    others = approval ? list.count { |e| e[:kind] == :bluesky && foreign_skeet?(e[:key]) } : 0
+    puts I18n.t('stats.bluesky_left', count: others) if others.positive?
 
     list.each_with_object({}) do |entry, acc|
       result = fetch_one(entry)

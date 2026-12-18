@@ -676,12 +676,17 @@ end
 # No blank-Enter default anywhere here: every branch is an explicit key, so
 # a stray return can neither restore old text into a new post nor throw
 # away the only copy of something.
-def offer_editor_buffer(kind, slug = nil)
+def offer_editor_buffer(kind, slug = nil, year = nil)
   text = read_editor_buffer
   return nil unless text
 
   origin = editor_buffer_origin
-  matches = origin && origin['kind'] == kind && origin['slug'].to_s == slug.to_s
+  # The year counts only while two posts share the slug: a lone post may
+  # have moved years since, and a buffer from before carries none. A
+  # translation's slug carries its language (`pilot@en`).
+  matches = origin && origin['kind'] == kind && origin['slug'].to_s == slug.to_s &&
+            (year.nil? || origin['year'].nil? || origin['year'] == year ||
+             years_holding(slug.to_s.split('@').first).size < 2)
 
   puts
   puts describe_editor_buffer(text, origin)
@@ -746,10 +751,13 @@ end
 def buffer_command(origin)
   case origin && origin['kind']
   when 'add' then './blog.sh add'
-  when 'edit' then "./blog.sh edit #{origin['slug']}"
+  when 'edit'
+    shared = origin['year'] && years_holding(origin['slug']).size > 1
+    "./blog.sh edit #{"#{origin['year']}/" if shared}#{origin['slug']}"
   when 'translate'
     slug, lang = origin['slug'].to_s.split('@')
-    "./blog.sh translate #{slug} --lang #{lang}"
+    shared = origin['year'] && years_holding(slug).size > 1
+    "./blog.sh translate #{"#{origin['year']}/" if shared}#{slug} --lang #{lang}"
   else t('cli.buffer_unknown_origin')
   end
 end
@@ -5744,7 +5752,7 @@ def cmd_translate(slug, lang, path: nil)
   # a buffer on every abort (a taken address, a reserved root, a post that
   # changed underneath), and a buffer nobody is ever offered is a promise
   # the next successful save of any post quietly breaks.
-  restored = offer_editor_buffer('translate', "#{slug}@#{lang}")
+  restored = offer_editor_buffer('translate', "#{slug}@#{lang}", year)
   skeleton = translation_skeleton(entry, media_dir)
   # Nothing written in this language yet: the post's own words come in as
   # `//` lines, which the editor drops on the way back like every other
@@ -5772,7 +5780,7 @@ def cmd_translate(slug, lang, path: nil)
                   Array(entry['content']).empty? ? skeleton + original_as_notes(post, media_dir) : skeleton
                 end
   raw = edit_in_editor(opened_with, t('cli.translate_hint', lang: lang, title: post['title'].to_s),
-                       { 'kind' => 'translate', 'slug' => "#{slug}@#{lang}" }, untouched: [skeleton])
+                       { 'kind' => 'translate', 'slug' => "#{slug}@#{lang}", 'year' => year }, untouched: [skeleton])
   # 🪤 Against the buffer WITHOUT the notes as well: the editor strips
   # `//` lines on the way back, so a buffer that was carrying the original
   # NEVER returns the bytes it went in with -- and an untouched editor
@@ -6137,9 +6145,9 @@ def edit_post(slug, path: nil)
   # Recovery is offered per post, not per command: text left over from
   # `edit <this slug>` continues here, text from anything else is named
   # rather than restored (see offer_editor_buffer).
-  restored = offer_editor_buffer('edit', slug)
+  restored = offer_editor_buffer('edit', slug, year)
   opened_with = restored || edit_markdown_for(post, media_dir)
-  raw = edit_in_editor(opened_with, FRONTMATTER_HINT, { 'kind' => 'edit', 'slug' => slug })
+  raw = edit_in_editor(opened_with, FRONTMATTER_HINT, { 'kind' => 'edit', 'slug' => slug, 'year' => year })
 
   # Same no-op guard as cmd_add: editor closed without saving (or saved
   # untouched) means nothing to do -- skip the save and the rebuild question.
@@ -6770,7 +6778,16 @@ end
 def trashed_paths(slug)
   (PathGlob.under(TRASH_DIR, '*', PathGlob.literal(slug), 'post.json') +
    [File.join(TRASH_DIR, slug, 'post.json')]).select { |f| File.file?(f) && PathGlob.named?(File.dirname(f), slug) }.uniq.sort
-  .then { |found| NAMED_YEARS[slug] ? found.select { |f| File.basename(File.dirname(f, 2)) == NAMED_YEARS[slug] } : found }
+  .then { |found| NAMED_YEARS[slug] ? found.select { |f| trashed_year(f) == NAMED_YEARS[slug] } : found }
+end
+
+# The year of a trashed post: its folder, or its date where a flat
+# trash/<slug>/ has no year folder to say it.
+def trashed_year(json)
+  folder = File.dirname(json, 2)
+  return File.basename(folder) unless File.expand_path(folder) == File.expand_path(TRASH_DIR)
+
+  post_summary(json)&.fetch(:date, nil).to_s[/\d{4}/]
 end
 
 # Mirrors pick_among_years, over what is in the trash rather than what is
@@ -6920,6 +6937,9 @@ def restore_post(slug, trash_json)
   new_path = File.join(new_dir, "#{slug}.json")
   taken = AddressGuard.occupant(post, content_dir: CONTENT_DIR, slug: slug, path: new_path)
   abort t('cli.post_already_exists', slug: slug, path: taken) if taken
+
+  others = years_holding(slug) - [year]
+  warn t('cli.restored_slug_shared', slug: slug, years: others.join(', ')) if others.any?
 
   FileUtils.mkdir_p(new_dir)
   FileUtils.mv(trash_json, new_path)
@@ -7392,12 +7412,15 @@ def schedule_as_json(slug, at:, cancel:, compact:, allow_partial:)
       done, warnings = quietly(true, keep_stdout: true) { unschedule_post(path, post, slug, raw: raw) }
       refuse('busy', t('cli.busy_for_program')) unless done
       warnings = without_own_report(warnings, 'cli.unscheduled_label')
+      # Before compaction: it may move the other post of the same slug into
+      # the year this one was named by.
+      own = find_post_path(slug, ask: false) || path
       moved = 0
       if compact
         moved, more = quietly(true, keep_stdout: true) { compact_queue(freed, rest) }
         warnings.concat(without_own_report(more, 'cli.queue_compacted'))
       end
-      acted_answer(find_post_path(slug, ask: false) || path, warnings).merge('position' => nil, 'compacted' => moved)
+      acted_answer(own, warnings).merge('position' => nil, 'compacted' => moved)
     else
       refuse('schedule_needs_at', t('cli.schedule_json_needs_at')) if at.nil?
       # In the SITE's time, whatever zone the moment was said in: an app
@@ -7502,7 +7525,7 @@ def restore_as_json(slug, rebuild:)
     end
     if found.size > 1
       refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: found.size),
-             'years' => found.map { |f| File.basename(File.dirname(f, 2)) })
+             'years' => found.map { |f| trashed_year(f) })
     end
     new_path, warnings = quietly(true, keep_stdout: true) { restore_post(slug, found.first) }
     warnings = without_own_report(warnings, 'cli.restored_label')
@@ -8413,7 +8436,8 @@ def pick_from_list(posts, empty_message, header: nil)
     # (Pavel, #82).
     width = posts.size.to_s.length
     choice = Tui.menu(posts.each_with_index.map { |p, i| "#{(i + 1).to_s.rjust(width)}) #{summary_row(p)}" },
-                      hint: t('cli.menu_hint'), allow_text: true, header: Array(header),
+                      hint: t('cli.menu_hint'), allow_text: true,
+                      header: Array(header).flat_map { |line| Tui.wrap_to_width(line, Tui.term_width) },
                       text_prompt: t('cli.enter_number_or_slug'))
     cancel_pick! if choice.nil?
     puts

@@ -64,7 +64,8 @@ built around drafts:
    silently land on the older post. A number picks, anything else
    cancels. `<year>/<slug>` (`edit 2026/pilot`) names one of them outright.
    A new post and a rename no longer take a slug another year holds, so
-   such pairs come from imports, older versions and date changes.
+   such pairs come from imports, older versions and date changes, and from
+   `restore` when a new post has taken the slug meanwhile -- it says so.
 5. **`toot <slug>`** (Mastodon sites) or **`bluesky <slug>`** (Bluesky
    sites) (re-)sends the announcement for an already published post --
    typically an imported one that never had one. An existing

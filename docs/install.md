@@ -1007,6 +1007,17 @@ to a reply under them changes nothing. With moderation off their public
 numbers go on being refreshed for as long as the old server answers. The
 refresh says in one line how many such posts it met.
 
+The same holds after switching the site from Mastodon to Bluesky: with no
+`mastodon.instance` set, every earlier toot counts as one on another
+server, and a Mastodon token still in env.sh is never sent with them.
+
+On Bluesky the same goes for posts made by another account: an earlier
+one the site announced from, or any of them once the site announces on
+Mastodon instead. With moderation on they are left as the last refresh
+left them -- read with the new account, none of their replies would count
+as liked. A move to another PDS or a new handle keeps the account's DID,
+so it changes nothing here.
+
 **Replying from the reader's own server (Mastodon).** The link under a
 post, "Reply on Mastodon", opens the announcement on YOUR instance, where
 most readers are not signed in. Beside it the page offers "Reply from
