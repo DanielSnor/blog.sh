@@ -11,6 +11,13 @@ adds features and stays compatible with existing sites. `./blog.sh version`
 prints what an installation is running.
 
 
+## 1.12.3.pre
+
+### Fixed
+
+- **After a move to another instance, `comments.approval` failed on every older post on every refresh**, with advice to fix a token that was fine. Those posts are now left as they were, and one line says how many there are -- with moderation off too, where each of them used to print its own warning.
+
+
 ## 1.12.2 -- 2026-12-08
 
 A picture on its own in an article now fits the window and stands in the middle -- a phone's

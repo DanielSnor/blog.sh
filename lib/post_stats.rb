@@ -133,6 +133,21 @@ module PostStats
     configured != host.to_s.downcase
   end
 
+  # An address this engine cannot read is not "foreign": it goes on to
+  # fetch_mastodon, which names it in a warning.
+  def foreign_toot?(url)
+    parsed = parse_toot_url(url)
+    !parsed.nil? && foreign_host?(parsed[:instance])
+  end
+
+  # A toot the moderated refresh does not ask about at all: it sits on a
+  # server the token is never sent to (an account that moved), and without
+  # the token the answer cannot say what was favourited. What an earlier
+  # run published about it stays.
+  def left_alone?(entry)
+    !approval.nil? && entry[:kind] == :mastodon && foreign_toot?(entry[:key])
+  end
+
   def parse_toot_url!(url)
     parse_toot_url(url) || raise(I18n.t('stats.probe_unreadable_url', url: url.to_s.inspect))
   end
@@ -204,12 +219,13 @@ module PostStats
     # author. Without the token the public parts of the thread still
     # answer; the private ones are not this engine's to fetch from a
     # stranger.
+    # With moderation on there is nothing to ask a stranger (left_alone?);
+    # with it off the public answer is all that was ever needed. Either way
+    # fetch_all says it once for the whole run, not once per post.
     stranger = foreign_host?(parsed[:instance])
+    return nil if stranger && approval
+
     token = approval && !stranger ? mastodon_token! : nil
-    if stranger
-      warn "⚠️  #{parsed[:instance]} is not the instance in config/site.yml -- asked without the " \
-           'token, so anything that needs one (a favourite, a follower-only reply) will be missing.'
-    end
     base = "https://#{parsed[:instance]}/api/v1/statuses/#{parsed[:id]}"
     status = JSON.parse(FeedHttp.get(base, bearer: token))
     context = JSON.parse(FeedHttp.get("#{base}/context", bearer: token))
@@ -650,12 +666,21 @@ module PostStats
   # next *full* refresh, up to a week away. `refresh-sidebar.sh --full`
   # is the way to not wait.
   #
+  # Toots on a server other than the configured one are counted and named
+  # in one line -- on stdout, which cron drops: after an account move this
+  # is how the site is from then on, not a fault to mail every half hour.
+  #
   # Returns { key => { 'stats' => {...}, 'comments' => [...] or nil } }.
   def fetch_all(recent_only: false)
     list = entries
     if recent_only
       cutoff = Time.now - (RECENT_WINDOW_DAYS * 24 * 60 * 60)
       list = list.select { |e| Time.parse(e[:date]) >= cutoff rescue true }
+    end
+
+    foreign = list.count { |e| e[:kind] == :mastodon && foreign_toot?(e[:key]) }
+    if foreign.positive?
+      puts I18n.t(approval ? 'stats.foreign_left' : 'stats.foreign_anonymous', count: foreign)
     end
 
     list.each_with_object({}) do |entry, acc|

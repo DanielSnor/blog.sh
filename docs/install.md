@@ -998,6 +998,15 @@ Worth knowing before switching it on:
   where the thread stays public and this site still links to it. Block,
   mute and report remain the tools for that.
 
+**After moving your account to another instance.** Set `mastodon.instance`
+to the new one and put its token into env.sh. Posts announced before the
+move keep pointing at the old server, and the new token is never sent
+there. With moderation on those posts are not asked about any more: their
+comments and numbers stay as the last refresh left them, and a star given
+to a reply under them changes nothing. With moderation off their public
+numbers go on being refreshed for as long as the old server answers. The
+refresh says in one line how many such posts it met.
+
 **Replying from the reader's own server (Mastodon).** The link under a
 post, "Reply on Mastodon", opens the announcement on YOUR instance, where
 most readers are not signed in. Beside it the page offers "Reply from

@@ -1780,6 +1780,8 @@ stats:
   # first line and nothing after it.
   probe_unreadable_url: "mastodon_url %{url} is not an address this engine can read -- expected https://instance/@user/123 or https://instance/users/user/statuses/123, so no engagement or comments can be fetched for that post."
   probe_foreign_instance: "the newest announcement is on %{instance}, which is not the instance in config/site.yml -- the token is not sent to another server to test it, so favourite visibility cannot be checked from here."
+  foreign_left: "%{count} announcement(s) are on another server than the one in config/site.yml (an account that moved?) -- with comments.approval on they are not asked about, and their comments and numbers stay as they were."
+  foreign_anonymous: "%{count} announcement(s) are on another server than the one in config/site.yml (an account that moved?) -- asked without the token, so only what that server shows anyone is counted."
   probe_no_thread: "the announcement %{key} did not come back from the network -- it was deleted, blocked or briefly unreachable, so there was no thread to test the app password against."
   unknown_option: "Unknown option: %{option}. stats takes --json, nothing else."
   no_posts: "There is nothing to count yet."

@@ -1764,6 +1764,8 @@ stats:
   # zitiert die erste und nichts danach.
   probe_unreadable_url: "mastodon_url %{url} ist keine Adresse, die diese Engine lesen kann -- erwartet wird https://instanz/@benutzer/123 oder https://instanz/users/benutzer/statuses/123, für diesen Beitrag lassen sich also weder Reaktionen noch Kommentare laden."
   probe_foreign_instance: "die neueste Ankündigung liegt auf %{instance}, was nicht die Instanz aus config/site.yml ist -- der Token wird zum Testen nicht an einen anderen Server geschickt, die Sichtbarkeit der Favoriten lässt sich von hier also nicht prüfen."
+  foreign_left: "%{count} Ankündigung(en) liegen auf einem anderen Server als dem aus config/site.yml (ein umgezogenes Konto?) -- mit comments.approval wird nach ihnen nicht gefragt, ihre Kommentare und Zahlen bleiben, wie sie waren."
+  foreign_anonymous: "%{count} Ankündigung(en) liegen auf einem anderen Server als dem aus config/site.yml (ein umgezogenes Konto?) -- ohne Token abgefragt, gezählt wird also nur, was der Server jedem zeigt."
   probe_no_thread: "die Ankündigung %{key} kam nicht aus dem Netz zurück -- gelöscht, blockiert oder kurz nicht erreichbar, es gab also keinen Thread, an dem sich das App-Passwort prüfen ließe."
   unknown_option: "Unbekannte Option: %{option}. stats kennt nur --json."
   no_posts: "Es gibt noch nichts zu zählen."
