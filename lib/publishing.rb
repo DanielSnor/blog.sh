@@ -86,8 +86,14 @@ module Publishing
   # batch), and the target slug directory may already exist as an orphan,
   # where mv would NEST the source inside it and the page would silently
   # lose its files. One implementation, both call paths.
+  def moved_to(slug)
+    @moved_to && @moved_to[slug]
+  end
+
   def relocate_media(slug, from_year, to_year)
     return if from_year == to_year
+
+    (@moved_to ||= {})[slug] = to_year
 
     PostWriter.move_media_dir(File.join(MEDIA_DIR, from_year, slug),
                               File.join(MEDIA_DIR, to_year, slug))

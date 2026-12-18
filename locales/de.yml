@@ -448,6 +448,7 @@ cli:
   no_announce_not_scheduled: "Achtung: --no-announce erreicht die geplante Veröffentlichung nicht. Der Cron richtet sich nach dem Beitrag selbst und kündigt ihn zu seinem Termin an. Soll er still bleiben, veröffentliche ihn von Hand mit --no-announce oder markiere ihn als unlisted."
   publish_yes_ambiguous: "Den Slug %{slug} gibt es in mehr als einem Jahr (%{years}), und --yes hat niemanden, den es fragen könnte. Veröffentliche ihn über `props %{slug}`, wo sie angezeigt und ausgewählt werden können."
   slug_ambiguous: "Den Slug %{slug} gibt es in mehr als einem Jahr (%{years}), und hier ist niemand, den man fragen könnte, welcher gemeint ist -- nichts ist geschehen."
+  slug_taken_elsewhere: "Der Slug %{slug} ist schon im Jahr %{years} vergeben -- als %{new} gespeichert."
   toot_skipped_old: "Keine Ankündigung: das Datum (%{date}) liegt außerhalb des Frischefensters, und diese Frage kann hier niemand beantworten. Der Beitrag ist veröffentlicht; mit `toot` lässt er sich von Hand ankündigen."
   toot_outside_window_for_program: "Nicht angekündigt: das Datum des Beitrags (%{date}) liegt außerhalb des Frischefensters. Mit --force wird er trotzdem angekündigt."
   incoming_not_cleaned: "In incoming/ geblieben: %{files} — die Kopie steckt im Beitrag, das Original ließ sich nicht löschen (keine Schreibrechte auf incoming/). Räume es von Hand weg, damit ein leeres incoming/ weiterhin heißt: nichts steht aus."

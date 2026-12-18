@@ -452,6 +452,7 @@ cli:
   no_announce_not_scheduled: "Note: --no-announce does not reach the scheduled publish. The cron works from the post itself, so it will announce this one when its date arrives. To keep it quiet, publish it by hand with --no-announce, or mark it unlisted."
   publish_yes_ambiguous: "The slug %{slug} exists in more than one year (%{years}), and --yes has nobody to ask which. Publish it from `props %{slug}`, which shows them and lets you choose."
   slug_ambiguous: "The slug %{slug} exists in more than one year (%{years}), and there is nobody here to ask which one is meant -- nothing was done."
+  slug_taken_elsewhere: "Slug %{slug} is already used in %{years} -- saved as %{new}."
   toot_skipped_old: "No announcement: the date (%{date}) is outside the recent window, and that question has nobody to answer it here. The post is published; `toot` still sends it by hand."
   toot_outside_window_for_program: "Not announced: the post's date (%{date}) is outside the recent window. Ask again with --force to announce it all the same."
   incoming_not_cleaned: "Left in incoming/: %{files} — the copy is in the post, but the staged original could not be deleted (no write permission on incoming/). Remove it by hand, so an empty incoming/ still means nothing is pending."

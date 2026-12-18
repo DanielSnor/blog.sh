@@ -62,7 +62,9 @@ built around drafts:
    `publish`, ... -- then first lists the matching posts (date, type,
    state, title) and asks which one you mean, so a delete can't
    silently land on the older post. A number picks, anything else
-   cancels.
+   cancels. `<year>/<slug>` (`edit 2026/pilot`) names one of them outright.
+   A new post and a rename no longer take a slug another year holds, so
+   such pairs come from imports, older versions and date changes.
 5. **`toot <slug>`** (Mastodon sites) or **`bluesky <slug>`** (Bluesky
    sites) (re-)sends the announcement for an already published post --
    typically an imported one that never had one. An existing
@@ -830,8 +832,8 @@ with that. One called `drafts.txt`, holding `all` or the slug of a
 draft, is answered with `drafts --json` -- with a slug, for that draft.
 The word is checked as hard as a filename is, because it becomes an
 argument to a command: a leading dash is a flag, and anything outside a
-slug's own alphabet is refused here rather than explained by whatever it
-hits. The apps ask through `remote.sh` instead; these two are for
+slug's own alphabet (a leading `<year>/` aside) is refused here rather
+than explained by whatever it hits. The apps ask through `remote.sh` instead; these two are for
 anything that has the receiver and nothing else.
 
 A file named `<name>.md.txt` is taken as `<name>.md`. Chromium shares
@@ -1049,10 +1051,11 @@ Three rules follow from "nobody is at the keyboard":
   a flag that silently skips a confirmation is how a shell history
   deletes a post.
 - **A post is named by its slug, and never guessed.** The same slug in
-  two years is refused as `ambiguous_slug` where the terminal would show
-  both and ask; `list --json` carries the year so a program can tell
-  them apart, and will be able to name one. A slug no post has is
-  `not_found`.
+  two years is refused as `ambiguous_slug`, with the `years` it is in,
+  where the terminal would show both and ask. A program then says
+  `<year>/<slug>` -- as the command's word, in `edits:`, or in
+  `publish.txt` and `drafts.txt`; `list`, `drafts` and `edit --json`
+  carry each post's `year`. A slug no post has is `not_found`.
 
 | command | what it answers | refusals |
 |---|---|---|

@@ -15,6 +15,7 @@ prints what an installation is running.
 
 ### Fixed
 
+- **Two posts in different years could share a slug, and a program had no way to say which it meant** (#93). A new post now gets `slug-2` and a warning, and a rename to such a slug is refused. For pairs that exist, every command takes `<year>/<slug>`, `drafts` and `edit --json` carry `year`, and `ambiguous_slug` lists the `years`. A rename to another year's slug also answered "nothing was done" after it had renamed.
 - **After a move to another instance, `comments.approval` failed on every older post on every refresh**, with advice to fix a token that was fine. Those posts are now left as they were, and one line says how many there are -- with moderation off too, where each of them used to print its own warning.
 
 

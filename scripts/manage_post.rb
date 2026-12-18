@@ -1299,13 +1299,17 @@ def compose_post(raw, suggested, interactive:, also_consume: [], confined: false
   # and a post whose FILE sits in another year can already be served
   # there. Walking on to the next serial is the whole fix; nobody has to
   # be told, because the name was never promised to anyone yet.
-  while File.exist?(File.join(CONTENT_DIR, date.year.to_s, "#{slug}.json")) ||
+  # A slug another year holds is taken too: the two addresses would differ,
+  # but every command names a post by its slug.
+  elsewhere = years_holding(base_slug) - [date.year.to_s]
+  while years_holding(slug).any? ||
         Dir.exist?(File.join(MEDIA_DIR, date.year.to_s, slug)) ||
         AddressGuard.occupant({ 'slug' => slug, 'date' => date.iso8601 },
                               content_dir: CONTENT_DIR, slug: slug)
     slug = "#{base_slug}-#{serial}"
     serial += 1
   end
+  warn t('cli.slug_taken_elsewhere', slug: base_slug, years: elsewhere.join(', '), new: slug) if elsewhere.any?
 
   # `add` never publishes directly any more: it always creates a draft only
   # visible through a hidden preview address, and publishing is a separate,
@@ -1404,13 +1408,14 @@ end
 # sits in add_from_file, outside the redirection, which is also the only
 # place that knows whether JSON was asked for.
 class Refused < StandardError
-  attr_reader :code
+  attr_reader :code, :data
 
   # Without the line ends a sentence for the terminal closes on: several
   # of them end "\n\n" to leave a blank line under themselves, and a
   # program was handed that as part of the message.
-  def initialize(code, message)
+  def initialize(code, message, data = {})
     @code = code
+    @data = data
     super(message.to_s.rstrip)
   end
 end
@@ -1419,8 +1424,8 @@ end
 # prose-and-exit-1 they have always had.
 JSON_REFUSALS = { enabled: false }
 
-def refuse(code, message)
-  raise Refused.new(code, message) if JSON_REFUSALS[:enabled]
+def refuse(code, message, data = {})
+  raise Refused.new(code, message, data) if JSON_REFUSALS[:enabled]
 
   abort message
 end
@@ -1541,7 +1546,7 @@ rescue Refused => e
   # back as a bare status and nothing else, exactly when the reason was
   # the whole point. Without --json nothing changes: a person at a
   # terminal gets prose on stderr and a non-zero status, as always.
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 end
 
@@ -1669,7 +1674,7 @@ end
 # by the scheduler -- the file is refused rather than saved over it: the
 # phone would otherwise quietly undo whatever happened in between.
 def edit_from_file(file, raw, meta, json:, confined:, publish:)
-  slug = meta['edits'].to_s.strip
+  slug = take_slug(meta['edits'].to_s.strip)
   # ask: false -- a file is handed over where nobody is at a keyboard, and
   # a slug that two years have used to open the picker here: a question in
   # prose, "Cancelled." and a status of 1 where an object was promised.
@@ -1726,7 +1731,7 @@ def edit_from_file(file, raw, meta, json:, confined:, publish:)
   end
   report_added(new_path, warnings, json: json, publish: publish)
 rescue Refused => e
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 end
 
@@ -2471,6 +2476,36 @@ end
 # can't outlive its post.
 RESOLVED_PATHS = {}
 
+# A post may be named as year/slug ("2026/pilot"), which is how a program
+# says which one it means where two years share a slug. The name is taken
+# apart once, where it comes in: everything after that goes on working with
+# the bare slug, and the year only narrows the lookup.
+NAMED_YEARS = {}
+
+def take_slug(word)
+  parts = word.to_s.scrub.match(%r{\A(\d{4})/([^/]+)\z})
+  return word unless parts
+
+  NAMED_YEARS[parts[2]] = parts[1]
+  parts[2]
+end
+
+# The files of the year the caller named -- all of them when none was. A
+# post this run has moved to another year is looked for where it went.
+def in_named_year(slug, files)
+  return files unless NAMED_YEARS[slug]
+
+  year = Publishing.moved_to(slug) || NAMED_YEARS[slug]
+  files.select { |file| File.basename(File.dirname(file)) == year }
+end
+
+# Every year that has a post file under this slug.
+def years_holding(slug)
+  PathGlob.under(CONTENT_DIR, '*', "#{PathGlob.literal(slug)}.json")
+          .select { |found| PathGlob.named?(found, "#{slug}.json") }
+          .map { |found| File.basename(File.dirname(found)) }.sort
+end
+
 # sentence: what is said when nobody can be asked. The one about --yes and
 # publishing through `props` was said by every command that looks a post
 # up for a program -- so an app opening a post to read it was told to
@@ -2487,6 +2522,7 @@ def find_post_path(slug, ask: true, sentence: 'cli.slug_ambiguous')
   # ...and a name to the letter, whatever the volume makes of letters
   # (PathGlob.named?).
   matches = PathGlob.under(CONTENT_DIR, '*', "#{PathGlob.literal(slug)}.json").select { |found| PathGlob.named?(found, "#{slug}.json") }.sort
+  matches = in_named_year(slug, matches)
   return matches.first if matches.size <= 1
 
   # A caller that cannot be asked is told which years exist and stopped.
@@ -2497,8 +2533,8 @@ def find_post_path(slug, ask: true, sentence: 'cli.slug_ambiguous')
     # and an abort here escaped the whole contract -- prose on a stderr
     # the phone throws away, and a status of 1 where the caller was
     # promised an object and a zero. Without --json refuse IS abort.
-    refuse('ambiguous_slug',
-           t(sentence, slug: slug, years: matches.map { |m| File.basename(File.dirname(m)) }.join(', ')))
+    years = matches.map { |m| File.basename(File.dirname(m)) }
+    refuse('ambiguous_slug', t(sentence, slug: slug, years: years.join(', ')), 'years' => years)
   end
 
   RESOLVED_PATHS[slug] = pick_among_years(slug, matches)
@@ -2718,7 +2754,7 @@ end
 def publish_as_json(slug, announce: true, allow_partial: false, compact: false)
   as_the_one_writer('publish') { publish_and_answer(slug, announce: announce, allow_partial: allow_partial, compact: compact) }
 rescue Refused => e
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 end
 
@@ -5196,7 +5232,7 @@ def rename_check(post, path, input)
   new_media_dir = File.join(MEDIA_DIR, year, new_slug)
   taken_address = AddressGuard.occupant(post, content_dir: CONTENT_DIR, slug: new_slug,
                                         path: new_path)
-  if File.exist?(new_path) || Dir.exist?(new_media_dir) || taken_address
+  if File.exist?(new_path) || Dir.exist?(new_media_dir) || taken_address || (years_holding(new_slug) - [year]).any?
     # Not the shared post_already_exists text: that one says "continuing
     # would overwrite it -- resolve manually", and a refused rename
     # neither continues nor needs resolving. Picking another slug does.
@@ -6734,6 +6770,7 @@ end
 def trashed_paths(slug)
   (PathGlob.under(TRASH_DIR, '*', PathGlob.literal(slug), 'post.json') +
    [File.join(TRASH_DIR, slug, 'post.json')]).select { |f| File.file?(f) && PathGlob.named?(File.dirname(f), slug) }.uniq.sort
+  .then { |found| NAMED_YEARS[slug] ? found.select { |f| File.basename(File.dirname(f, 2)) == NAMED_YEARS[slug] } : found }
 end
 
 # Mirrors pick_among_years, over what is in the trash rather than what is
@@ -6777,6 +6814,7 @@ end
 # is somewhere restore can reach, and this is the half that makes it true.
 def trashed_media_dirs(slug)
   PathGlob.under(TRASH_DIR, '*', PathGlob.literal(slug), 'media').select { |d| File.directory?(d) && PathGlob.named?(File.dirname(d), slug) }.sort
+  .then { |found| NAMED_YEARS[slug] ? found.select { |d| File.basename(File.dirname(d, 2)) == NAMED_YEARS[slug] } : found }
 end
 
 # Files a filesystem leaves behind rather than files anybody wrote. Kept out
@@ -7058,6 +7096,7 @@ def draft_entry(path, with_text:)
   media = Dir.exist?(media_dir) ? Dir.children(media_dir).reject { |f| f.start_with?('.') }.sort : []
   {
     'slug' => slug,
+    'year' => File.basename(File.dirname(path)),
     'title' => post_name_for(post),
     'date' => post_time!(post).iso8601,
     'scheduled' => post['scheduled'] == true,
@@ -7091,6 +7130,7 @@ def cmd_drafts(json:, slug: nil)
   end
   if slug
     paths.select! { |f| File.basename(f, '.json') == slug }
+    paths = in_named_year(slug, paths)
     # A reading, so the sentence is about a draft that is not there --
     # not "nothing was written", which is what a failed SAVE says.
     refuse('not_found', t('cli.draft_not_found', slug: slug)) if paths.empty?
@@ -7128,7 +7168,7 @@ def cmd_drafts(json:, slug: nil)
     puts marks.empty? ? line : "#{line}  #{Tui.paint(marks.join(' · '), :yellow)}"
   end
 rescue Refused => e
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 end
 
@@ -7248,7 +7288,7 @@ def answer_json(abort_code = 'refused', writes: nil)
   JSON_REFUSALS[:enabled] = true
   puts JSON.pretty_generate(writes ? as_the_one_writer(writes) { yield } : yield)
 rescue Refused => e
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 rescue SystemExit => e
   raise if e.success?
@@ -7460,7 +7500,10 @@ def restore_as_json(slug, rebuild:)
       refuse('media_only', t('cli.restore_media_json', slug: slug)) unless trashed_media_dirs(slug).empty?
       refuse('not_found', t('cli.nothing_in_trash', slug: slug).strip)
     end
-    refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: found.size)) if found.size > 1
+    if found.size > 1
+      refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: found.size),
+             'years' => found.map { |f| File.basename(File.dirname(f, 2)) })
+    end
     new_path, warnings = quietly(true, keep_stdout: true) { restore_post(slug, found.first) }
     warnings = without_own_report(warnings, 'cli.restored_label')
     deployed = rebuild_if_asked(rebuild, warnings)
@@ -7752,7 +7795,10 @@ def queue_move_as_json(which, slug, to)
       [entries[i][:slug], "#{File.basename(File.dirname(entries[i][:path]))}/#{entries[i][:slug]}"].include?(slug)
     end
     refuse('not_scheduled', t('cli.schedule_not_scheduled', slug: slug)) if matches.empty?
-    refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: matches.size)) if matches.size > 1
+    if matches.size > 1
+      refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: matches.size),
+             'years' => matches.map { |i| File.basename(File.dirname(entries[i][:path])) })
+    end
     index = matches.first
     first_future = entries.index { |entry| entry[:time] > Time.now }
     overdue = ->(i) { first_future.nil? || i < first_future }
@@ -9251,7 +9297,7 @@ begin
       json = !ARGV.delete('--json').nil?
       unknown = ARGV.find { |arg| arg.start_with?('--') }
       abort t('cli.drafts_unknown_option', option: unknown) if unknown
-      cmd_drafts(json: json, slug: ARGV.shift)
+      cmd_drafts(json: json, slug: take_slug(ARGV.shift))
     when 'add'
       # Read here rather than inside cmd_add, the way `rebuild` reads --full:
       # the dispatcher is where this file turns a command line into
@@ -9307,7 +9353,7 @@ begin
         args.slice!(at, 2)
       end
       stop.call('needs_slug', t('cli.translate_json_needs_slug')) if json && (args.empty? || args.first.to_s.start_with?('--'))
-      slug = args.shift || (auto ? newest_published_slug : pick_slug_interactively)
+      slug = take_slug(args.shift || (auto ? newest_published_slug : pick_slug_interactively))
       stop.call('not_found', t('cli.auto_no_post')) if auto && slug.to_s.empty?
       lang ||= args.shift unless args.first.to_s.start_with?('--')
       # 🪤 Whatever is still here was not asked for: a typo in `--lang`, a
@@ -9342,9 +9388,9 @@ begin
         # to edit elsewhere and send back as a file saying `edits:`.
         abort t('cli.edit_json_needs_slug') if ARGV.empty?
 
-        cmd_edit_json(ARGV.shift)
+        cmd_edit_json(take_slug(ARGV.shift))
       else
-        slug = ARGV.shift || pick_slug_interactively
+        slug = take_slug(ARGV.shift || pick_slug_interactively)
         cmd_edit(slug)
       end
     when 'props'
@@ -9379,7 +9425,7 @@ begin
         # this skips is the only thing that would ask.
         abort t('cli.props_json_needs_slug') if ARGV.empty?
 
-        slug = ARGV.shift
+        slug = take_slug(ARGV.shift)
         if sets.any?
           props_set_as_json(slug, sets: sets, rebuild: rebuild)
         elsif drop
@@ -9402,7 +9448,7 @@ begin
         # The screen's keys answer these at the terminal.
         abort t('cli.props_flags_need_json') if actions.positive? || yes || rebuild
 
-        slug = ARGV.shift || pick_slug_interactively
+        slug = take_slug(ARGV.shift || pick_slug_interactively)
         cmd_props(slug)
       end
     when 'delete'
@@ -9414,11 +9460,11 @@ begin
       if json
         abort t('cli.delete_json_needs_yes') if !yes || ARGV.empty?
 
-        delete_as_json(ARGV.shift, rebuild: rebuild)
+        delete_as_json(take_slug(ARGV.shift), rebuild: rebuild)
       else
         abort t('cli.delete_yes_needs_json') if yes || rebuild
 
-        slug = ARGV.shift || pick_slug_interactively
+        slug = take_slug(ARGV.shift || pick_slug_interactively)
         cmd_delete(slug)
       end
     when 'restore'
@@ -9429,11 +9475,11 @@ begin
       if json
         # Without a slug the terminal offers what is in the trash; a
         # program is handed the same list.
-        ARGV.empty? ? trash_as_json : restore_as_json(ARGV.shift, rebuild: rebuild)
+        ARGV.empty? ? trash_as_json : restore_as_json(take_slug(ARGV.shift), rebuild: rebuild)
       else
         abort t('cli.restore_rebuild_needs_json') if rebuild
 
-        slug = ARGV.shift || pick_trash_interactively
+        slug = take_slug(ARGV.shift || pick_trash_interactively)
         cmd_restore(slug)
       end
     when 'empty'
@@ -9473,7 +9519,7 @@ begin
       # people who are about to be shown what they picked.
       abort t('cli.publish_yes_needs_slug') if yes && slug.nil?
 
-      slug ||= pick_draft_interactively
+      slug = take_slug(slug || pick_draft_interactively)
       cmd_publish(slug, yes: yes, announce: announce, json: json, allow_partial: allow_partial, compact: compact)
     when 'schedule'
       allow_partial = !ARGV.delete('--allow-partial').nil?
@@ -9490,9 +9536,9 @@ begin
       if json
         abort t('cli.schedule_json_needs_slug') if ARGV.empty?
 
-        schedule_as_json(ARGV.shift, at: at, cancel: cancel, compact: compact, allow_partial: allow_partial)
+        schedule_as_json(take_slug(ARGV.shift), at: at, cancel: cancel, compact: compact, allow_partial: allow_partial)
       else
-        slug = ARGV.shift || pick_draft_interactively
+        slug = take_slug(ARGV.shift || pick_draft_interactively)
         cmd_schedule(slug, allow_partial: allow_partial)
       end
     when 'queue'
@@ -9528,11 +9574,11 @@ begin
         # a flag and names the post, or the dialog is there to ask.
         abort t('cli.unpublish_json_needs_yes') if !yes || ARGV.empty?
 
-        unpublish_as_json(ARGV.shift)
+        unpublish_as_json(take_slug(ARGV.shift))
       else
         abort t('cli.unpublish_yes_needs_json') if yes
 
-        slug = ARGV.shift || pick_published_interactively
+        slug = take_slug(ARGV.shift || pick_published_interactively)
         cmd_unpublish(slug)
       end
     when 'toot', 'bluesky'
@@ -9543,12 +9589,12 @@ begin
       if json
         abort t('cli.toot_json_needs_slug', command: command) if ARGV.empty?
 
-        announce_as_json(ARGV.shift, command == 'toot' ? :mastodon : :bluesky, force: force)
+        announce_as_json(take_slug(ARGV.shift), command == 'toot' ? :mastodon : :bluesky, force: force)
       else
         # "This post is old -- announce it anyway?" is asked at the terminal.
         abort t('cli.toot_force_needs_json', command: command) if force
 
-        slug = ARGV.shift || pick_published_interactively
+        slug = take_slug(ARGV.shift || pick_published_interactively)
         command == 'toot' ? cmd_toot(slug) : cmd_bluesky(slug)
       end
     when 'rebuild'

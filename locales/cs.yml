@@ -435,6 +435,7 @@ cli:
   no_announce_not_scheduled: "Pozor: --no-announce se do naplánované publikace nepřenese. Cron se řídí samotným příspěvkem, takže ho v jeho čase oznámí. Když má zůstat potichu, publikuj ho ručně s --no-announce, nebo ho označ jako unlisted."
   publish_yes_ambiguous: "Slug %{slug} je ve víc než jednom roce (%{years}) a --yes se nemá koho zeptat, který to má být. Publikuj ho přes `props %{slug}`, kde se ukážou a dají vybrat."
   slug_ambiguous: "Slug %{slug} je ve víc než jednom roce (%{years}) a tady se není koho zeptat, který z nich to má být — nic se nestalo."
+  slug_taken_elsewhere: "Slug %{slug} už používá rok %{years} — uloženo jako %{new}."
   toot_skipped_old: "Bez oznámení: datum (%{date}) je mimo okno čerstvosti a tuhle otázku tu nemá kdo zodpovědět. Příspěvek je publikovaný, oznámit se dá ručně přes `toot`."
   toot_outside_window_for_program: "Neoznámeno: datum příspěvku (%{date}) je mimo okno čerstvosti. S --force se oznámí i tak."
   incoming_not_cleaned: "V incoming/ zůstalo: %{files} — kopie je v příspěvku, originál se smazat nepovedlo (chybí právo zápisu do incoming/). Ukliď ho ručně, ať dál platí, že prázdné incoming = nic nečeká."
