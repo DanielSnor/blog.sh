@@ -510,6 +510,7 @@ cli:
   delete_yes_needs_json: "--yes und --rebuild gelten nur mit --json; ohne fragt delete selbst nach dem Slug und bietet den Neubau selbst an."
   restore_unknown_option: "Unbekannte Option: %{option}. restore kennt einen Slug und mit --json auch --rebuild."
   restore_rebuild_needs_json: "--rebuild gilt nur mit --json; ohne bietet restore den Neubau selbst an."
+  restore_unreadable_json: "Der Beitrag '%{slug}' im Papierkorb lässt sich nicht lesen (%{path}) und daher nicht zurückholen. Repariere die Datei oder lösche sie."
   restore_media_json: "Der Papierkorb hält für '%{slug}' nur Medien (von check --repair beiseitegelegt), keinen Beitrag -- hol sie im Terminal zurück: ./blog.sh restore %{slug}."
   empty_unknown_option: "Unbekannte Option: %{option}. empty kennt trash oder versions und mit --json auch --yes."
   empty_yes_needs_json: "--yes gilt nur mit --json; ohne fragt empty selbst nach der Zahl."

@@ -1968,7 +1968,7 @@ def draft_decision_loop(slug, path: nil, announce: true)
       puts Tui.paint(t('cli.qr_hint'), :dim)
     end
     puts
-    slot = next_publish_slot(slug)
+    slot = next_publish_slot(path)
     langs = other_languages
     offer = translate_offer(langs)
     # A post already scheduled is asked about as one (#71): "keep as draft"
@@ -2087,10 +2087,15 @@ end
 # branch prints its own.
 # Times already claimed by scheduled drafts, so the next offer skips
 # them -- that is what turns a set of slots into a queue.
-def scheduled_entries(except_slug: nil)
+# except: the FILE of the post being scheduled, not its slug -- with the
+# same slug in two years, a slug left the other post out of the queue.
+def scheduled_entries(except: nil)
+  skip = except && File.expand_path(except)
   PathGlob.under(CONTENT_DIR, '*', '*.json').filter_map do |file|
+    next if skip && File.expand_path(file) == skip
+
     post = JSON.parse(File.read(file, encoding: 'utf-8')) rescue next
-    next unless post.is_a?(Hash) && post['scheduled'] && post['slug'] != except_slug
+    next unless post.is_a?(Hash) && post['scheduled']
 
     time = Time.parse(post['date']) rescue next
     [time, post['slug']]
@@ -2101,10 +2106,10 @@ end
 # once: this runs on every redraw of the draft dialog, and on a
 # 3000-post archive each pass costs a third of a second -- a site with no
 # slots configured was paying it for nothing.
-def next_publish_slot(slug = nil, entries = nil)
+def next_publish_slot(path = nil, entries = nil)
   return nil unless PublishSlots.configured?
 
-  PublishSlots.next_free(taken: (entries || scheduled_entries(except_slug: slug)).map(&:first))
+  PublishSlots.next_free(taken: (entries || scheduled_entries(except: path)).map(&:first))
 end
 
 # The occupied slots the offer had to walk past, in order, with the post
@@ -2147,8 +2152,8 @@ def prompt_and_schedule(path, post, raw: nil)
   # Read once when slots are configured (the offer needs it); a site
   # without slots pays nothing here and reads the archive only after it
   # has actually scheduled something, for the queue line.
-  entries = PublishSlots.configured? ? scheduled_entries(except_slug: post['slug']) : nil
-  slot = next_publish_slot(post['slug'], entries)
+  entries = PublishSlots.configured? ? scheduled_entries(except: path) : nil
+  slot = next_publish_slot(path, entries)
   if slot
     # The offer changes what an empty line means (it used to cancel), so
     # the prompt spells out both the accepting key and the cancel word
@@ -2232,7 +2237,7 @@ def prompt_and_schedule(path, post, raw: nil)
       # of it, forever. Recomputed from the same entries: their times
       # only aged, and a queue changed underneath is caught at the write.
       if input.empty? && slot
-        slot = next_publish_slot(post['slug'], entries)
+        slot = next_publish_slot(path, entries)
         puts t('cli.schedule_slot_offer', slot: slot.strftime(t('date_time_format'))) if slot
       end
       date = nil
@@ -2247,7 +2252,8 @@ def prompt_and_schedule(path, post, raw: nil)
   # exit 0. A publish holding the lock is neither -- the caller whose
   # exit code somebody scripts against answers it with BUSY_EXIT, like
   # cmd_rebuild has since the lock existed.
-  return :busy if write_scheduled_date(path, post, date, raw: raw).nil?
+  new_path = write_scheduled_date(path, post, date, raw: raw)
+  return :busy if new_path.nil?
 
   # No preview rebuild here any more: scheduling a post written this
   # session used to build and deploy the site a SECOND time only to
@@ -2255,7 +2261,7 @@ def prompt_and_schedule(path, post, raw: nil)
   # the add-time build already shows the content, and the cron's build
   # ships the real page. The queue screen never rebuilt here either.
   puts Tui.paint(t('cli.scheduled_label', slug: post['slug'], date: date.strftime(t('date_time_format'))), :green)
-  position = queue_position(date, entries || scheduled_entries(except_slug: post['slug']))
+  position = queue_position(date, entries || scheduled_entries(except: new_path))
   if position
     puts t('cli.schedule_queue_position', count: position[:count], slug: position[:slug],
                                           date: position[:date].strftime(t('date_time_format')))
@@ -2522,6 +2528,14 @@ end
 def find_post_path(slug, ask: true, sentence: 'cli.slug_ambiguous')
   chosen = RESOLVED_PATHS[slug]
   return chosen if chosen && File.exist?(chosen)
+
+  # The post picked earlier in this run and since moved to another year
+  # (a schedule or date change in `props`) is followed there, not asked
+  # about again.
+  if chosen && (moved = Publishing.moved_to(slug))
+    there = File.join(CONTENT_DIR, moved, "#{slug}.json")
+    return RESOLVED_PATHS[slug] = there if File.exist?(there)
+  end
 
   # The slug is a name, not a pattern -- see PathGlob.literal. Without it
   # every command that resolves a post by slug ("foto[1]", which a hand
@@ -5533,7 +5547,7 @@ def translate_state(slug, lang)
               lost.any? ? 'content_lost' : nil
             end
   { 'ok' => true,
-    'post' => { 'slug' => slug, 'lang' => lang, 'title' => post_name_for(post),
+    'post' => { 'slug' => slug, 'year' => year, 'lang' => lang, 'title' => post_name_for(post),
                 'written' => Translations.written?(entry),
                 'editable' => problem.nil?, 'problem' => problem,
                 'text' => translation_skeleton(entry, nil),
@@ -5650,7 +5664,12 @@ end
 # something to put on a site.
 def cmd_translate_auto(slug, lang, force: false)
   dir = File.join(ROOT, 'tmp')
-  target = File.join(dir, "#{slug}.#{lang}.md")
+  # One of two posts sharing a slug is named by its year, in `edits:` and
+  # in the file -- `add` refuses a bare slug two years hold, and the other
+  # post's translation would land in the same file.
+  year = NAMED_YEARS[slug]
+  named = year && years_holding(slug).size > 1 ? "#{year}/#{slug}" : slug
+  target = File.join(dir, "#{named.tr('/', '-')}.#{lang}.md")
   # Said once everything is known to be in order, and only then: the post,
   # the language, the translator. It used to be said first, over refusals.
   state, result = auto_translation!(slug, lang, force: force) do
@@ -5660,7 +5679,7 @@ def cmd_translate_auto(slug, lang, force: false)
     puts t('cli.auto_working', language: language_name(lang), seconds: AutoTranslate.seconds)
   end
   FileUtils.mkdir_p(dir)
-  AtomicWrite.write(target, AutoTranslate.as_file(result[:text], slug: slug, base: state['post']['base'], lang: lang))
+  AtomicWrite.write(target, AutoTranslate.as_file(result[:text], slug: named, base: state['post']['base'], lang: lang))
   shown = "tmp/#{File.basename(target)}"
   puts t('cli.auto_saved', path: shown)
   auto_warning_lines(result[:warnings]).each { |line| warn line }
@@ -5671,11 +5690,16 @@ end
 def newest_published_slug
   found = Dir.glob(File.join(CONTENT_DIR, '*', '*.json')).filter_map do |file|
     post = JSON.parse(File.read(file, encoding: 'utf-8'))
-    [post['date'].to_s, post['slug'].to_s] if post['state'] == PUBLISHED && !post['slug'].to_s.empty?
+    [post['date'].to_s, "#{File.basename(File.dirname(file))}/#{post['slug']}"] if post['state'] == PUBLISHED && !post['slug'].to_s.empty?
   rescue JSON::ParserError, SystemCallError
     nil
   end
-  found.max&.last
+  named = found.max&.last
+  return nil unless named
+
+  # Bare unless another year holds the slug too: then only the year says which.
+  bare = named.split('/', 2).last
+  years_holding(bare).size > 1 ? named : bare
 end
 
 # A file saying `edits: <slug>`, `base: <digest>` and `lang: <code>`: the
@@ -6784,7 +6808,7 @@ end
 # The year of a trashed post: its folder, or its date where a flat
 # trash/<slug>/ has no year folder to say it.
 def trashed_year(json)
-  folder = File.dirname(json, 2)
+  folder = File.dirname(File.dirname(json))
   return File.basename(folder) unless File.expand_path(folder) == File.expand_path(TRASH_DIR)
 
   post_summary(json)&.fetch(:date, nil).to_s[/\d{4}/]
@@ -6831,7 +6855,7 @@ end
 # is somewhere restore can reach, and this is the half that makes it true.
 def trashed_media_dirs(slug)
   PathGlob.under(TRASH_DIR, '*', PathGlob.literal(slug), 'media').select { |d| File.directory?(d) && PathGlob.named?(File.dirname(d), slug) }.sort
-  .then { |found| NAMED_YEARS[slug] ? found.select { |d| File.basename(File.dirname(d, 2)) == NAMED_YEARS[slug] } : found }
+  .then { |found| NAMED_YEARS[slug] ? found.select { |d| File.basename(File.dirname(File.dirname(d))) == NAMED_YEARS[slug] } : found }
 end
 
 # Files a filesystem leaves behind rather than files anybody wrote. Kept out
@@ -7287,7 +7311,7 @@ def props_as_json(slug)
     # call toot or bluesky -- and the slot the schedule dialog would offer
     # a plain draft, so it can offer the same.
     'network' => network&.to_s,
-    'slot' => draft && !post['scheduled'] ? next_publish_slot(slug)&.iso8601 : nil,
+    'slot' => draft && !post['scheduled'] ? next_publish_slot(path)&.iso8601 : nil,
     'addresses' => address_entries(post).map { |kind, value| { 'kind' => kind, 'value' => value } },
     'actions' => actions
   }
@@ -7452,7 +7476,7 @@ def schedule_as_json(slug, at:, cancel:, compact:, allow_partial:)
       refuse('bad_date', t('cli.schedule_date_invalid')) if time.nil?
       refuse('not_future', t('cli.schedule_date_not_future')) if time <= Time.now
       refuse_partial!(post, slug, allow_partial, json: true) unless post['scheduled']
-      others = scheduled_entries(except_slug: slug)
+      others = scheduled_entries(except: path)
       new_path, warnings = quietly(true, keep_stdout: true) { write_scheduled_date(path, post, time, raw: raw) }
       refuse('busy', t('cli.busy_for_program')) if new_path.nil?
       acted_answer(new_path, warnings).merge('position' => others.count { |entry| entry.first <= time } + 1,
@@ -7523,11 +7547,20 @@ def restore_as_json(slug, rebuild:)
       refuse('media_only', t('cli.restore_media_json', slug: slug)) unless trashed_media_dirs(slug).empty?
       refuse('not_found', t('cli.nothing_in_trash', slug: slug).strip)
     end
+    # As the terminal does (pick_among_trashed): a copy nobody can read is
+    # no second candidate -- it can't be restored, and its year is unknown.
+    readable = found.select { |f| post_summary(f) }
+    # Nothing readable at all used to end in a TypeError and a backtrace
+    # where a program reads JSON.
+    refuse('unreadable', t('cli.restore_unreadable_json', slug: slug, path: found.first)) if readable.empty?
+    skipped = readable.any? && readable.size < found.size
+    found = readable if skipped
     if found.size > 1
       refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: found.size),
              'years' => found.map { |f| trashed_year(f) })
     end
     new_path, warnings = quietly(true, keep_stdout: true) { restore_post(slug, found.first) }
+    warnings.unshift(t('cli.ambiguous_one_readable', slug: slug).strip) if skipped
     warnings = without_own_report(warnings, 'cli.restored_label')
     deployed = rebuild_if_asked(rebuild, warnings)
     acted_answer(new_path, warnings, rebuilt: deployed)
@@ -8437,7 +8470,7 @@ def pick_from_list(posts, empty_message, header: nil)
     width = posts.size.to_s.length
     choice = Tui.menu(posts.each_with_index.map { |p, i| "#{(i + 1).to_s.rjust(width)}) #{summary_row(p)}" },
                       hint: t('cli.menu_hint'), allow_text: true,
-                      header: Array(header).flat_map { |line| Tui.wrap_to_width(line, Tui.term_width) },
+                      header: Array(header),
                       text_prompt: t('cli.enter_number_or_slug'))
     cancel_pick! if choice.nil?
     puts

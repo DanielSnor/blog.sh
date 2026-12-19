@@ -123,14 +123,14 @@ module PostStats
   # instance and the post names a different one. Compared without scheme,
   # path, case, a trailing dot or the default port, because every one of
   # those turns up in configs written by hand. With no instance configured
-  # the archive's own URLs are the only thing that knows where the
-  # announcements live -- unless the site announces on Bluesky now: then
-  # every toot is from before the switch, and a Mastodon token left behind
-  # is not sent to whatever server one of them names (fleet over 1.12.3).
+  # every toot is foreign: the site went over to Bluesky or to no network at
+  # all, and a Mastodon token left behind is not sent to whatever server one
+  # of the old toots names. It used to be trusted then, as the only thing
+  # that knew where the announcements live (fleet over 1.12.3).
   def foreign_host?(host)
     configured = SiteConfig.get('mastodon', 'instance').to_s
-                           .sub(%r{\Ahttps?://}, '').sub(%r{/.*\z}, '').downcase
-    return !SiteConfig.get('bluesky', 'handle').nil? if configured.empty?
+                           .sub(%r{\Ahttps?://}i, '').sub(%r{/.*\z}, '').downcase
+    return true if configured.empty?
 
     bare = ->(h) { h.to_s.downcase.sub(/:443\z/, '').chomp('.') }
     bare.(configured) != bare.(host)

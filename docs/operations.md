@@ -556,7 +556,9 @@ mend it, and `./blog.sh add tmp/my-post.de.md` saves it -- through the same door
 as a text sent from an app, so a post that changed in the meantime is refused
 instead of overwritten. A machine translation nobody has read is not something to
 put on a site. Without a post it takes the newest one that is out; `--force`
-replaces a language that is already written.
+replaces a language that is already written. For one of two posts that share a
+slug in different years the file carries the year: `translate 2024/pilot --lang
+de --auto` writes `tmp/2024-pilot.de.md`, which `edits: 2024/pilot` saves.
 
 In the wizard, a language with nothing written offers `[a]` before it opens the
 editor: the editor then holds the machine's text, with what looked wrong with it
@@ -1081,7 +1083,7 @@ Three rules follow from "nobody is at the keyboard":
 | `unpublish <slug> --yes --json` | the post as a draft, `announcement_kept`: addresses that could not be deleted | `busy`, `already_draft`, `not_found`, `ambiguous_slug` |
 | `delete <slug> --yes [--rebuild] --json` | `trash`: where it went, `announcement_kept`, `deploy` | `busy`, `not_found`, `ambiguous_slug` |
 | `restore --json` | `trash`: what is in it (slug, year, date, title, type, tags, state, media_only) | -- |
-| `restore <slug> [--rebuild] --json` | the post back in place | `busy`, `not_found`, `ambiguous_slug`, `media_only` |
+| `restore <slug> [--rebuild] --json` | the post back in place | `busy`, `not_found`, `ambiguous_slug`, `media_only`, `unreadable` |
 | `rebuild [--full] [--force] --json` | `deploy: done`, `warnings` | `busy`, `rebuild_failed` |
 | `empty trash\|versions [--yes] --json` | `count`, `bytes`, `size`, `emptied` -- without `--yes` only the count, which is the question the terminal asks | `empty_what` |
 | `check --json`, `stats --json` | the findings, the figures -- see their own sections | -- |

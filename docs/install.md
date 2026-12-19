@@ -1007,9 +1007,10 @@ to a reply under them changes nothing. With moderation off their public
 numbers go on being refreshed for as long as the old server answers. The
 refresh says in one line how many such posts it met.
 
-The same holds after switching the site from Mastodon to Bluesky: with no
-`mastodon.instance` set, every earlier toot counts as one on another
-server, and a Mastodon token still in env.sh is never sent with them.
+The same holds after switching the site from Mastodon to Bluesky or to no
+network at all: with no `mastodon.instance` set, every earlier toot counts
+as one on another server, and a Mastodon token still in env.sh is never
+sent with them.
 
 On Bluesky the same goes for posts made by another account: an earlier
 one the site announced from, or any of them once the site announces on

@@ -514,6 +514,7 @@ cli:
   delete_yes_needs_json: "--yes and --rebuild are for --json only; without it, delete asks for the slug and offers the rebuild itself."
   restore_unknown_option: "Unknown option: %{option}. restore takes a slug, and with --json also --rebuild."
   restore_rebuild_needs_json: "--rebuild is for --json only; without it, restore offers the rebuild itself."
+  restore_unreadable_json: "The post '%{slug}' in the trash cannot be read (%{path}), so it cannot be restored. Fix that file or delete it."
   restore_media_json: "The trash holds only media for '%{slug}' (set aside by check --repair), not a post -- restore them at the terminal: ./blog.sh restore %{slug}."
   empty_unknown_option: "Unknown option: %{option}. empty takes trash or versions, and with --json also --yes."
   empty_yes_needs_json: "--yes is for --json only; without it, empty asks for the count itself."

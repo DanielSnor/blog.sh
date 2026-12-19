@@ -530,11 +530,19 @@ module Tui
     # list and the hint, plus one so the frame never quite fills the window
     # (a full-height frame leaves the cursor with nowhere to stand, which
     # matters for allow_text, where a line gets typed under it).
-    budget = term_height - header.size - (hint ? 2 : 0) - 1
-    window = [items.size, [budget, 3].max].min
+    # A header row too wide for the window is wrapped, not cut: it is
+    # usually the sentence that says what the list is (the cut-list note,
+    # #90). Measured on every frame, so a terminal made narrower while the
+    # menu is open wraps it again instead of cutting it.
+    head_rows = -> { header.flat_map { |line| display_width(strip_ansi(line)) > term_width ? wrap_to_width(line, term_width) : [line] } }
+    budget_for = ->(head) { term_height - head.size - (hint ? 2 : 0) - 1 }
+    window = [items.size, [budget_for.(head_rows.()), 3].max].min
     offset = clamp_offset(selected, 0, window, items.size)
 
     loop do
+      head = head_rows.()
+      budget = budget_for.(head)
+      window = [items.size, [budget, 3].max].min
       avail = term_width - 2 # "› " / "  " prefix
       ctx = items.empty? || context.nil? ? nil : context.call(selected)
       # The context line comes out of the WINDOW's budget, not out of the
@@ -543,7 +551,7 @@ module Tui
       # shorter than the screen -- two versions showed one.
       row_window = ctx ? [items.size, [budget - 1, 2].max].min : window
       offset = clamp_offset(selected, offset, row_window, items.size)
-      rows = header.dup
+      rows = head.dup
       items[offset, row_window].to_a.each_with_index do |item, i|
         rows << if (offset + i) == selected
                   # Stripped here, and only here: the whole row is painted

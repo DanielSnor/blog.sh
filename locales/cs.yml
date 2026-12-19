@@ -497,6 +497,7 @@ cli:
   delete_yes_needs_json: "--yes a --rebuild jsou jen pro --json; bez něj se delete na slug zeptá sám a sestavení sám nabídne."
   restore_unknown_option: "Neznámá volba: %{option}. restore bere slug a s --json také --rebuild."
   restore_rebuild_needs_json: "--rebuild je jen pro --json; bez něj restore sestavení sám nabídne."
+  restore_unreadable_json: "Příspěvek '%{slug}' v koši nejde přečíst (%{path}), takže se nedá vrátit. Oprav ten soubor, nebo ho smaž."
   restore_media_json: "V koši jsou pro '%{slug}' jen média (odložená přes check --repair), ne příspěvek — vrať je z terminálu: ./blog.sh restore %{slug}."
   empty_unknown_option: "Neznámá volba: %{option}. empty bere trash nebo versions a s --json také --yes."
   empty_yes_needs_json: "--yes je jen pro --json; bez něj se empty na počet zeptá sám."
