@@ -62,7 +62,10 @@ built around drafts:
    `publish`, ... -- then first lists the matching posts (date, type,
    state, title) and asks which one you mean, so a delete can't
    silently land on the older post. A number picks, anything else
-   cancels.
+   cancels. `<year>/<slug>` (`edit 2026/pilot`) names one of them outright.
+   A new post and a rename no longer take a slug another year holds, so
+   such pairs come from imports, older versions and date changes, and from
+   `restore` when a new post has taken the slug meanwhile -- it says so.
 5. **`toot <slug>`** (Mastodon sites) or **`bluesky <slug>`** (Bluesky
    sites) (re-)sends the announcement for an already published post --
    typically an imported one that never had one. An existing
@@ -553,7 +556,9 @@ mend it, and `./blog.sh add tmp/my-post.de.md` saves it -- through the same door
 as a text sent from an app, so a post that changed in the meantime is refused
 instead of overwritten. A machine translation nobody has read is not something to
 put on a site. Without a post it takes the newest one that is out; `--force`
-replaces a language that is already written.
+replaces a language that is already written. For one of two posts that share a
+slug in different years the file carries the year: `translate 2024/pilot --lang
+de --auto` writes `tmp/2024-pilot.de.md`, which `edits: 2024/pilot` saves.
 
 In the wizard, a language with nothing written offers `[a]` before it opens the
 editor: the editor then holds the machine's text, with what looked wrong with it
@@ -830,8 +835,8 @@ with that. One called `drafts.txt`, holding `all` or the slug of a
 draft, is answered with `drafts --json` -- with a slug, for that draft.
 The word is checked as hard as a filename is, because it becomes an
 argument to a command: a leading dash is a flag, and anything outside a
-slug's own alphabet is refused here rather than explained by whatever it
-hits. The apps ask through `remote.sh` instead; these two are for
+slug's own alphabet (a leading `<year>/` aside) is refused here rather
+than explained by whatever it hits. The apps ask through `remote.sh` instead; these two are for
 anything that has the receiver and nothing else.
 
 A file named `<name>.md.txt` is taken as `<name>.md`. Chromium shares
@@ -1049,10 +1054,11 @@ Three rules follow from "nobody is at the keyboard":
   a flag that silently skips a confirmation is how a shell history
   deletes a post.
 - **A post is named by its slug, and never guessed.** The same slug in
-  two years is refused as `ambiguous_slug` where the terminal would show
-  both and ask; `list --json` carries the year so a program can tell
-  them apart, and will be able to name one. A slug no post has is
-  `not_found`.
+  two years is refused as `ambiguous_slug`, with the `years` it is in,
+  where the terminal would show both and ask. A program then says
+  `<year>/<slug>` -- as the command's word, in `edits:`, or in
+  `publish.txt` and `drafts.txt`; `list`, `drafts` and `edit --json`
+  carry each post's `year`. A slug no post has is `not_found`.
 
 | command | what it answers | refusals |
 |---|---|---|
@@ -1077,7 +1083,7 @@ Three rules follow from "nobody is at the keyboard":
 | `unpublish <slug> --yes --json` | the post as a draft, `announcement_kept`: addresses that could not be deleted | `busy`, `already_draft`, `not_found`, `ambiguous_slug` |
 | `delete <slug> --yes [--rebuild] --json` | `trash`: where it went, `announcement_kept`, `deploy` | `busy`, `not_found`, `ambiguous_slug` |
 | `restore --json` | `trash`: what is in it (slug, year, date, title, type, tags, state, media_only) | -- |
-| `restore <slug> [--rebuild] --json` | the post back in place | `busy`, `not_found`, `ambiguous_slug`, `media_only` |
+| `restore <slug> [--rebuild] --json` | the post back in place | `busy`, `not_found`, `ambiguous_slug`, `media_only`, `unreadable` |
 | `rebuild [--full] [--force] --json` | `deploy: done`, `warnings` | `busy`, `rebuild_failed` |
 | `empty trash\|versions [--yes] --json` | `count`, `bytes`, `size`, `emptied` -- without `--yes` only the count, which is the question the terminal asks | `empty_what` |
 | `check --json`, `stats --json` | the findings, the figures -- see their own sections | -- |

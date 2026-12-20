@@ -189,7 +189,10 @@ PublicFile.write(STATS_PATH, stats.to_json)
 # down, a token that lost its scope -- used to write it anyway, so the
 # thing that would have retried tomorrow went quiet for a week instead.
 if full_refresh
-  if fetched.any? || PostStats.entries.empty?
+  # A post that is left alone on purpose is not a failed fetch: a blog just
+  # moved to a new instance has nothing but those, and would otherwise
+  # repeat the full pass, warning included, on every run.
+  if fetched.any? || PostStats.entries.all? { |entry| PostStats.left_alone?(entry) }
     File.write(FULL_REFRESH_PATH, Time.now.to_f.to_s)
   else
     warn I18n.t('cron.sidebar_empty_pass')

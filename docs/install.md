@@ -998,6 +998,27 @@ Worth knowing before switching it on:
   where the thread stays public and this site still links to it. Block,
   mute and report remain the tools for that.
 
+**After moving your account to another instance.** Set `mastodon.instance`
+to the new one and put its token into env.sh. Posts announced before the
+move keep pointing at the old server, and the new token is never sent
+there. With moderation on those posts are not asked about any more: their
+comments and numbers stay as the last refresh left them, and a star given
+to a reply under them changes nothing. With moderation off their public
+numbers go on being refreshed for as long as the old server answers. The
+refresh says in one line how many such posts it met.
+
+The same holds after switching the site from Mastodon to Bluesky or to no
+network at all: with no `mastodon.instance` set, every earlier toot counts
+as one on another server, and a Mastodon token still in env.sh is never
+sent with them.
+
+On Bluesky the same goes for posts made by another account: an earlier
+one the site announced from, or any of them once the site announces on
+Mastodon instead. With moderation on they are left as the last refresh
+left them -- read with the new account, none of their replies would count
+as liked. A move to another PDS or a new handle keeps the account's DID,
+so it changes nothing here.
+
 **Replying from the reader's own server (Mastodon).** The link under a
 post, "Reply on Mastodon", opens the announcement on YOUR instance, where
 most readers are not signed in. Beside it the page offers "Reply from
@@ -1044,7 +1065,7 @@ no branch, and `git pull` refuses with "You are not currently on a
 branch"; move it to the next release by name instead:
 
 ```bash
-git fetch --tags && git checkout v1.12.2
+git fetch --tags && git checkout v1.12.3
 ```
 
 `./blog.sh doctor --online` says when a newer release is out, and which of
@@ -1073,10 +1094,13 @@ From 1.12 to 1.12.1 no page changes at all.
 From 1.12.1 to 1.12.2 the first deploy uploads every page once: the
 stylesheet changed -- a picture on its own in an article now fits the
 window -- and with it its fingerprint. Nothing else in a page changes.
+From 1.12.2 to 1.12.3 no page changes at all.
 
 **Going back a version** is `git checkout <tag>` and a rebuild, and what
 the newer version was given to work with is looked at first, because the
-older one does not treat all of it alike. From 1.12.2 back to 1.12.1
+older one does not treat all of it alike. From 1.12.3 back to 1.12.2 save
+any translation waiting in `tmp/` with `edits: <year>/<slug>` first: the
+older one does not read that form. From 1.12.2 back to 1.12.1
 there is nothing to look at; the deploy after it uploads every page once
 more. From 1.12.1 back to 1.12 there is nothing to look at. From 1.12 back to 1.11.1
 nothing stops the build. `comments.reply_from_own_server` it passes over,

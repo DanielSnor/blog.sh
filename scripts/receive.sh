@@ -126,11 +126,13 @@ answer_from_engine() {
 # made of, and a newline in the MIDDLE is refused -- deleting it would
 # glue two lines into one word and act on whatever that spelled.
 check_word() {  # the file it came in, the word
-  case "$2" in
+  # year/slug names one of two posts sharing a slug; the slug is checked bare.
+  bare="${2#[0-9][0-9][0-9][0-9]/}"
+  case "$bare" in
     '' | -* | *"
 "*) fail "bad_slug" "$1 has to hold the slug of a post, and nothing else." ;;
   esac
-  if [ "${#2}" -gt 200 ] || [ "$2" != "$(printf %s "$2" | LC_ALL=C tr -cd 'a-z0-9-')" ]; then
+  if [ "${#bare}" -gt 200 ] || [ "$bare" != "$(printf %s "$bare" | LC_ALL=C tr -cd 'a-z0-9-')" ]; then
     fail "bad_slug" "$1 has to hold the slug of a post, and nothing else."
   fi
 }

@@ -98,7 +98,7 @@ module EngineUpdate
       err = reader(stderr)
       unless wait.join(TIMEOUT)
         begin
-          Process.kill('TERM', -wait.pid)
+          Process.kill('KILL', -wait.pid)
         rescue SystemCallError
           nil
         end

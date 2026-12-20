@@ -293,7 +293,8 @@ def check(args)
         refuse('bad_args', "#{command} may not take #{name} here.")
       end
     else
-      refuse('bad_args', "#{word.inspect} is not a slug.") unless slug?(word)
+      # A post may be named as year/slug where two years share one.
+      refuse('bad_args', "#{word.inspect} is not a slug.") unless slug?(word.scrub.sub(%r{\A\d{4}/(?=.)}, ''))
     end
   end
   if command == 'pair' && ![%w[--list], %w[--revoke]].include?(args.drop(1) - ['--json'])

@@ -2039,11 +2039,19 @@ module Doctor
 
     # The newest announcement the token can actually be tested against: a
     # Mastodon entry on the configured instance (a foreign one is refused
-    # by approval_probe, and testing there is meaningless anyway), or any
-    # Bluesky entry. Falling back to the plain newest only when there is
-    # no same-host candidate, so the message is still about a real post.
-    entries = PostStats.entries
-    testable = entries.reject { |e| e[:kind] == :mastodon && PostStats.foreign_host?(PostStats.parse_toot_url(e[:key])&.dig(:instance)) }
+    # by approval_probe, and testing there is meaningless anyway), or a
+    # Bluesky entry of this account. Only the network the site announces on
+    # now: after a switch the newest post can be the other network's, and
+    # it answered about a Bluesky password on a Mastodon site (fleet over
+    # 1.12.3). Falling back to the plain newest only when there is no
+    # same-host candidate, so the message is still about a real post.
+    network = if dig(data, 'mastodon', 'instance') then :mastodon
+              elsif dig(data, 'bluesky', 'handle') then :bluesky
+              end
+    entries = PostStats.entries.select { |e| e[:kind] == network }
+    testable = entries.reject do |e|
+      e[:kind] == :mastodon ? PostStats.foreign_host?(PostStats.parse_toot_url(e[:key])&.dig(:instance)) : PostStats.foreign_skeet?(e[:key])
+    end
     entry = (testable.max_by { |e| e[:date].to_s } || entries.max_by { |e| e[:date].to_s })
     return [warn(t('approval_probe_nothing'))] unless entry
 

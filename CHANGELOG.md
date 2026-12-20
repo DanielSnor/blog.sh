@@ -11,6 +11,22 @@ adds features and stays compatible with existing sites. `./blog.sh version`
 prints what an installation is running.
 
 
+## 1.12.3 -- 2026-12-20
+
+Two posts that share a slug in different years can now be named apart, and no new ones are made. A
+site that moved its account -- to another instance, another Bluesky account or the other network --
+keeps the comments under its older posts and stops complaining on every refresh. Nothing to migrate --
+`git pull`, and on a release tag `git fetch --tags && git checkout v1.12.3`.
+
+### Fixed
+
+- **Two years could share a slug, with no way for a program to choose** (#93). Every command takes `<year>/<slug>`; a new post gets `slug-2`.
+- **After a move to another instance, moderation failed on every older post.** They are left as they were; the new token is never sent there.
+- **A new Bluesky account cleared the approved comments under older posts.** They stay now, and one line says how many.
+- **`doctor --online` asked the old network after a switch.** It asks only the one the site announces on.
+- **`doctor --online` could hang on ssh asking for a passphrase.** Its deadline now ends it.
+- **The note on a cut list was cut off in an 80-column terminal.** It wraps now.
+
 ## 1.12.2 -- 2026-12-08
 
 A picture on its own in an article now fits the window and stands in the middle -- a phone's

@@ -676,12 +676,17 @@ end
 # No blank-Enter default anywhere here: every branch is an explicit key, so
 # a stray return can neither restore old text into a new post nor throw
 # away the only copy of something.
-def offer_editor_buffer(kind, slug = nil)
+def offer_editor_buffer(kind, slug = nil, year = nil)
   text = read_editor_buffer
   return nil unless text
 
   origin = editor_buffer_origin
-  matches = origin && origin['kind'] == kind && origin['slug'].to_s == slug.to_s
+  # The year counts only while two posts share the slug: a lone post may
+  # have moved years since, and a buffer from before carries none. A
+  # translation's slug carries its language (`pilot@en`).
+  matches = origin && origin['kind'] == kind && origin['slug'].to_s == slug.to_s &&
+            (year.nil? || origin['year'].nil? || origin['year'] == year ||
+             years_holding(slug.to_s.split('@').first).size < 2)
 
   puts
   puts describe_editor_buffer(text, origin)
@@ -746,10 +751,13 @@ end
 def buffer_command(origin)
   case origin && origin['kind']
   when 'add' then './blog.sh add'
-  when 'edit' then "./blog.sh edit #{origin['slug']}"
+  when 'edit'
+    shared = origin['year'] && years_holding(origin['slug']).size > 1
+    "./blog.sh edit #{"#{origin['year']}/" if shared}#{origin['slug']}"
   when 'translate'
     slug, lang = origin['slug'].to_s.split('@')
-    "./blog.sh translate #{slug} --lang #{lang}"
+    shared = origin['year'] && years_holding(slug).size > 1
+    "./blog.sh translate #{"#{origin['year']}/" if shared}#{slug} --lang #{lang}"
   else t('cli.buffer_unknown_origin')
   end
 end
@@ -1299,13 +1307,17 @@ def compose_post(raw, suggested, interactive:, also_consume: [], confined: false
   # and a post whose FILE sits in another year can already be served
   # there. Walking on to the next serial is the whole fix; nobody has to
   # be told, because the name was never promised to anyone yet.
-  while File.exist?(File.join(CONTENT_DIR, date.year.to_s, "#{slug}.json")) ||
+  # A slug another year holds is taken too: the two addresses would differ,
+  # but every command names a post by its slug.
+  elsewhere = years_holding(base_slug) - [date.year.to_s]
+  while years_holding(slug).any? ||
         Dir.exist?(File.join(MEDIA_DIR, date.year.to_s, slug)) ||
         AddressGuard.occupant({ 'slug' => slug, 'date' => date.iso8601 },
                               content_dir: CONTENT_DIR, slug: slug)
     slug = "#{base_slug}-#{serial}"
     serial += 1
   end
+  warn t('cli.slug_taken_elsewhere', slug: base_slug, years: elsewhere.join(', '), new: slug) if elsewhere.any?
 
   # `add` never publishes directly any more: it always creates a draft only
   # visible through a hidden preview address, and publishing is a separate,
@@ -1404,13 +1416,14 @@ end
 # sits in add_from_file, outside the redirection, which is also the only
 # place that knows whether JSON was asked for.
 class Refused < StandardError
-  attr_reader :code
+  attr_reader :code, :data
 
   # Without the line ends a sentence for the terminal closes on: several
   # of them end "\n\n" to leave a blank line under themselves, and a
   # program was handed that as part of the message.
-  def initialize(code, message)
+  def initialize(code, message, data = {})
     @code = code
+    @data = data
     super(message.to_s.rstrip)
   end
 end
@@ -1419,8 +1432,8 @@ end
 # prose-and-exit-1 they have always had.
 JSON_REFUSALS = { enabled: false }
 
-def refuse(code, message)
-  raise Refused.new(code, message) if JSON_REFUSALS[:enabled]
+def refuse(code, message, data = {})
+  raise Refused.new(code, message, data) if JSON_REFUSALS[:enabled]
 
   abort message
 end
@@ -1541,7 +1554,7 @@ rescue Refused => e
   # back as a bare status and nothing else, exactly when the reason was
   # the whole point. Without --json nothing changes: a person at a
   # terminal gets prose on stderr and a non-zero status, as always.
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 end
 
@@ -1669,7 +1682,7 @@ end
 # by the scheduler -- the file is refused rather than saved over it: the
 # phone would otherwise quietly undo whatever happened in between.
 def edit_from_file(file, raw, meta, json:, confined:, publish:)
-  slug = meta['edits'].to_s.strip
+  slug = take_slug(meta['edits'].to_s.strip)
   # ask: false -- a file is handed over where nobody is at a keyboard, and
   # a slug that two years have used to open the picker here: a question in
   # prose, "Cancelled." and a status of 1 where an object was promised.
@@ -1726,7 +1739,7 @@ def edit_from_file(file, raw, meta, json:, confined:, publish:)
   end
   report_added(new_path, warnings, json: json, publish: publish)
 rescue Refused => e
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 end
 
@@ -1955,7 +1968,7 @@ def draft_decision_loop(slug, path: nil, announce: true)
       puts Tui.paint(t('cli.qr_hint'), :dim)
     end
     puts
-    slot = next_publish_slot(slug)
+    slot = next_publish_slot(path)
     langs = other_languages
     offer = translate_offer(langs)
     # A post already scheduled is asked about as one (#71): "keep as draft"
@@ -2074,10 +2087,15 @@ end
 # branch prints its own.
 # Times already claimed by scheduled drafts, so the next offer skips
 # them -- that is what turns a set of slots into a queue.
-def scheduled_entries(except_slug: nil)
+# except: the FILE of the post being scheduled, not its slug -- with the
+# same slug in two years, a slug left the other post out of the queue.
+def scheduled_entries(except: nil)
+  skip = except && File.expand_path(except)
   PathGlob.under(CONTENT_DIR, '*', '*.json').filter_map do |file|
+    next if skip && File.expand_path(file) == skip
+
     post = JSON.parse(File.read(file, encoding: 'utf-8')) rescue next
-    next unless post.is_a?(Hash) && post['scheduled'] && post['slug'] != except_slug
+    next unless post.is_a?(Hash) && post['scheduled']
 
     time = Time.parse(post['date']) rescue next
     [time, post['slug']]
@@ -2088,10 +2106,10 @@ end
 # once: this runs on every redraw of the draft dialog, and on a
 # 3000-post archive each pass costs a third of a second -- a site with no
 # slots configured was paying it for nothing.
-def next_publish_slot(slug = nil, entries = nil)
+def next_publish_slot(path = nil, entries = nil)
   return nil unless PublishSlots.configured?
 
-  PublishSlots.next_free(taken: (entries || scheduled_entries(except_slug: slug)).map(&:first))
+  PublishSlots.next_free(taken: (entries || scheduled_entries(except: path)).map(&:first))
 end
 
 # The occupied slots the offer had to walk past, in order, with the post
@@ -2134,8 +2152,8 @@ def prompt_and_schedule(path, post, raw: nil)
   # Read once when slots are configured (the offer needs it); a site
   # without slots pays nothing here and reads the archive only after it
   # has actually scheduled something, for the queue line.
-  entries = PublishSlots.configured? ? scheduled_entries(except_slug: post['slug']) : nil
-  slot = next_publish_slot(post['slug'], entries)
+  entries = PublishSlots.configured? ? scheduled_entries(except: path) : nil
+  slot = next_publish_slot(path, entries)
   if slot
     # The offer changes what an empty line means (it used to cancel), so
     # the prompt spells out both the accepting key and the cancel word
@@ -2219,7 +2237,7 @@ def prompt_and_schedule(path, post, raw: nil)
       # of it, forever. Recomputed from the same entries: their times
       # only aged, and a queue changed underneath is caught at the write.
       if input.empty? && slot
-        slot = next_publish_slot(post['slug'], entries)
+        slot = next_publish_slot(path, entries)
         puts t('cli.schedule_slot_offer', slot: slot.strftime(t('date_time_format'))) if slot
       end
       date = nil
@@ -2234,7 +2252,8 @@ def prompt_and_schedule(path, post, raw: nil)
   # exit 0. A publish holding the lock is neither -- the caller whose
   # exit code somebody scripts against answers it with BUSY_EXIT, like
   # cmd_rebuild has since the lock existed.
-  return :busy if write_scheduled_date(path, post, date, raw: raw).nil?
+  new_path = write_scheduled_date(path, post, date, raw: raw)
+  return :busy if new_path.nil?
 
   # No preview rebuild here any more: scheduling a post written this
   # session used to build and deploy the site a SECOND time only to
@@ -2242,7 +2261,7 @@ def prompt_and_schedule(path, post, raw: nil)
   # the add-time build already shows the content, and the cron's build
   # ships the real page. The queue screen never rebuilt here either.
   puts Tui.paint(t('cli.scheduled_label', slug: post['slug'], date: date.strftime(t('date_time_format'))), :green)
-  position = queue_position(date, entries || scheduled_entries(except_slug: post['slug']))
+  position = queue_position(date, entries || scheduled_entries(except: new_path))
   if position
     puts t('cli.schedule_queue_position', count: position[:count], slug: position[:slug],
                                           date: position[:date].strftime(t('date_time_format')))
@@ -2471,6 +2490,36 @@ end
 # can't outlive its post.
 RESOLVED_PATHS = {}
 
+# A post may be named as year/slug ("2026/pilot"), which is how a program
+# says which one it means where two years share a slug. The name is taken
+# apart once, where it comes in: everything after that goes on working with
+# the bare slug, and the year only narrows the lookup.
+NAMED_YEARS = {}
+
+def take_slug(word)
+  parts = word.to_s.scrub.match(%r{\A(\d{4})/([^/]+)\z})
+  return word unless parts
+
+  NAMED_YEARS[parts[2]] = parts[1]
+  parts[2]
+end
+
+# The files of the year the caller named -- all of them when none was. A
+# post this run has moved to another year is looked for where it went.
+def in_named_year(slug, files)
+  return files unless NAMED_YEARS[slug]
+
+  year = Publishing.moved_to(slug) || NAMED_YEARS[slug]
+  files.select { |file| File.basename(File.dirname(file)) == year }
+end
+
+# Every year that has a post file under this slug.
+def years_holding(slug)
+  PathGlob.under(CONTENT_DIR, '*', "#{PathGlob.literal(slug)}.json")
+          .select { |found| PathGlob.named?(found, "#{slug}.json") }
+          .map { |found| File.basename(File.dirname(found)) }.sort
+end
+
 # sentence: what is said when nobody can be asked. The one about --yes and
 # publishing through `props` was said by every command that looks a post
 # up for a program -- so an app opening a post to read it was told to
@@ -2480,6 +2529,14 @@ def find_post_path(slug, ask: true, sentence: 'cli.slug_ambiguous')
   chosen = RESOLVED_PATHS[slug]
   return chosen if chosen && File.exist?(chosen)
 
+  # The post picked earlier in this run and since moved to another year
+  # (a schedule or date change in `props`) is followed there, not asked
+  # about again.
+  if chosen && (moved = Publishing.moved_to(slug))
+    there = File.join(CONTENT_DIR, moved, "#{slug}.json")
+    return RESOLVED_PATHS[slug] = there if File.exist?(there)
+  end
+
   # The slug is a name, not a pattern -- see PathGlob.literal. Without it
   # every command that resolves a post by slug ("foto[1]", which a hand
   # edit or an import can mint) answered "post not found" over a post the
@@ -2487,6 +2544,7 @@ def find_post_path(slug, ask: true, sentence: 'cli.slug_ambiguous')
   # ...and a name to the letter, whatever the volume makes of letters
   # (PathGlob.named?).
   matches = PathGlob.under(CONTENT_DIR, '*', "#{PathGlob.literal(slug)}.json").select { |found| PathGlob.named?(found, "#{slug}.json") }.sort
+  matches = in_named_year(slug, matches)
   return matches.first if matches.size <= 1
 
   # A caller that cannot be asked is told which years exist and stopped.
@@ -2497,8 +2555,8 @@ def find_post_path(slug, ask: true, sentence: 'cli.slug_ambiguous')
     # and an abort here escaped the whole contract -- prose on a stderr
     # the phone throws away, and a status of 1 where the caller was
     # promised an object and a zero. Without --json refuse IS abort.
-    refuse('ambiguous_slug',
-           t(sentence, slug: slug, years: matches.map { |m| File.basename(File.dirname(m)) }.join(', ')))
+    years = matches.map { |m| File.basename(File.dirname(m)) }
+    refuse('ambiguous_slug', t(sentence, slug: slug, years: years.join(', ')), 'years' => years)
   end
 
   RESOLVED_PATHS[slug] = pick_among_years(slug, matches)
@@ -2718,7 +2776,7 @@ end
 def publish_as_json(slug, announce: true, allow_partial: false, compact: false)
   as_the_one_writer('publish') { publish_and_answer(slug, announce: announce, allow_partial: allow_partial, compact: compact) }
 rescue Refused => e
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 end
 
@@ -5196,7 +5254,7 @@ def rename_check(post, path, input)
   new_media_dir = File.join(MEDIA_DIR, year, new_slug)
   taken_address = AddressGuard.occupant(post, content_dir: CONTENT_DIR, slug: new_slug,
                                         path: new_path)
-  if File.exist?(new_path) || Dir.exist?(new_media_dir) || taken_address
+  if File.exist?(new_path) || Dir.exist?(new_media_dir) || taken_address || (years_holding(new_slug) - [year]).any?
     # Not the shared post_already_exists text: that one says "continuing
     # would overwrite it -- resolve manually", and a refused rename
     # neither continues nor needs resolving. Picking another slug does.
@@ -5489,7 +5547,7 @@ def translate_state(slug, lang)
               lost.any? ? 'content_lost' : nil
             end
   { 'ok' => true,
-    'post' => { 'slug' => slug, 'lang' => lang, 'title' => post_name_for(post),
+    'post' => { 'slug' => slug, 'year' => year, 'lang' => lang, 'title' => post_name_for(post),
                 'written' => Translations.written?(entry),
                 'editable' => problem.nil?, 'problem' => problem,
                 'text' => translation_skeleton(entry, nil),
@@ -5606,7 +5664,12 @@ end
 # something to put on a site.
 def cmd_translate_auto(slug, lang, force: false)
   dir = File.join(ROOT, 'tmp')
-  target = File.join(dir, "#{slug}.#{lang}.md")
+  # One of two posts sharing a slug is named by its year, in `edits:` and
+  # in the file -- `add` refuses a bare slug two years hold, and the other
+  # post's translation would land in the same file.
+  year = NAMED_YEARS[slug]
+  named = year && years_holding(slug).size > 1 ? "#{year}/#{slug}" : slug
+  target = File.join(dir, "#{named.tr('/', '-')}.#{lang}.md")
   # Said once everything is known to be in order, and only then: the post,
   # the language, the translator. It used to be said first, over refusals.
   state, result = auto_translation!(slug, lang, force: force) do
@@ -5616,7 +5679,7 @@ def cmd_translate_auto(slug, lang, force: false)
     puts t('cli.auto_working', language: language_name(lang), seconds: AutoTranslate.seconds)
   end
   FileUtils.mkdir_p(dir)
-  AtomicWrite.write(target, AutoTranslate.as_file(result[:text], slug: slug, base: state['post']['base'], lang: lang))
+  AtomicWrite.write(target, AutoTranslate.as_file(result[:text], slug: named, base: state['post']['base'], lang: lang))
   shown = "tmp/#{File.basename(target)}"
   puts t('cli.auto_saved', path: shown)
   auto_warning_lines(result[:warnings]).each { |line| warn line }
@@ -5627,11 +5690,16 @@ end
 def newest_published_slug
   found = Dir.glob(File.join(CONTENT_DIR, '*', '*.json')).filter_map do |file|
     post = JSON.parse(File.read(file, encoding: 'utf-8'))
-    [post['date'].to_s, post['slug'].to_s] if post['state'] == PUBLISHED && !post['slug'].to_s.empty?
+    [post['date'].to_s, "#{File.basename(File.dirname(file))}/#{post['slug']}"] if post['state'] == PUBLISHED && !post['slug'].to_s.empty?
   rescue JSON::ParserError, SystemCallError
     nil
   end
-  found.max&.last
+  named = found.max&.last
+  return nil unless named
+
+  # Bare unless another year holds the slug too: then only the year says which.
+  bare = named.split('/', 2).last
+  years_holding(bare).size > 1 ? named : bare
 end
 
 # A file saying `edits: <slug>`, `base: <digest>` and `lang: <code>`: the
@@ -5708,7 +5776,7 @@ def cmd_translate(slug, lang, path: nil)
   # a buffer on every abort (a taken address, a reserved root, a post that
   # changed underneath), and a buffer nobody is ever offered is a promise
   # the next successful save of any post quietly breaks.
-  restored = offer_editor_buffer('translate', "#{slug}@#{lang}")
+  restored = offer_editor_buffer('translate', "#{slug}@#{lang}", year)
   skeleton = translation_skeleton(entry, media_dir)
   # Nothing written in this language yet: the post's own words come in as
   # `//` lines, which the editor drops on the way back like every other
@@ -5736,7 +5804,7 @@ def cmd_translate(slug, lang, path: nil)
                   Array(entry['content']).empty? ? skeleton + original_as_notes(post, media_dir) : skeleton
                 end
   raw = edit_in_editor(opened_with, t('cli.translate_hint', lang: lang, title: post['title'].to_s),
-                       { 'kind' => 'translate', 'slug' => "#{slug}@#{lang}" }, untouched: [skeleton])
+                       { 'kind' => 'translate', 'slug' => "#{slug}@#{lang}", 'year' => year }, untouched: [skeleton])
   # 🪤 Against the buffer WITHOUT the notes as well: the editor strips
   # `//` lines on the way back, so a buffer that was carrying the original
   # NEVER returns the bytes it went in with -- and an untouched editor
@@ -6101,9 +6169,9 @@ def edit_post(slug, path: nil)
   # Recovery is offered per post, not per command: text left over from
   # `edit <this slug>` continues here, text from anything else is named
   # rather than restored (see offer_editor_buffer).
-  restored = offer_editor_buffer('edit', slug)
+  restored = offer_editor_buffer('edit', slug, year)
   opened_with = restored || edit_markdown_for(post, media_dir)
-  raw = edit_in_editor(opened_with, FRONTMATTER_HINT, { 'kind' => 'edit', 'slug' => slug })
+  raw = edit_in_editor(opened_with, FRONTMATTER_HINT, { 'kind' => 'edit', 'slug' => slug, 'year' => year })
 
   # Same no-op guard as cmd_add: editor closed without saving (or saved
   # untouched) means nothing to do -- skip the save and the rebuild question.
@@ -6734,6 +6802,16 @@ end
 def trashed_paths(slug)
   (PathGlob.under(TRASH_DIR, '*', PathGlob.literal(slug), 'post.json') +
    [File.join(TRASH_DIR, slug, 'post.json')]).select { |f| File.file?(f) && PathGlob.named?(File.dirname(f), slug) }.uniq.sort
+  .then { |found| NAMED_YEARS[slug] ? found.select { |f| trashed_year(f) == NAMED_YEARS[slug] } : found }
+end
+
+# The year of a trashed post: its folder, or its date where a flat
+# trash/<slug>/ has no year folder to say it.
+def trashed_year(json)
+  folder = File.dirname(File.dirname(json))
+  return File.basename(folder) unless File.expand_path(folder) == File.expand_path(TRASH_DIR)
+
+  post_summary(json)&.fetch(:date, nil).to_s[/\d{4}/]
 end
 
 # Mirrors pick_among_years, over what is in the trash rather than what is
@@ -6777,6 +6855,7 @@ end
 # is somewhere restore can reach, and this is the half that makes it true.
 def trashed_media_dirs(slug)
   PathGlob.under(TRASH_DIR, '*', PathGlob.literal(slug), 'media').select { |d| File.directory?(d) && PathGlob.named?(File.dirname(d), slug) }.sort
+  .then { |found| NAMED_YEARS[slug] ? found.select { |d| File.basename(File.dirname(File.dirname(d))) == NAMED_YEARS[slug] } : found }
 end
 
 # Files a filesystem leaves behind rather than files anybody wrote. Kept out
@@ -6882,6 +6961,9 @@ def restore_post(slug, trash_json)
   new_path = File.join(new_dir, "#{slug}.json")
   taken = AddressGuard.occupant(post, content_dir: CONTENT_DIR, slug: slug, path: new_path)
   abort t('cli.post_already_exists', slug: slug, path: taken) if taken
+
+  others = years_holding(slug) - [year]
+  warn t('cli.restored_slug_shared', slug: slug, years: others.join(', ')) if others.any?
 
   FileUtils.mkdir_p(new_dir)
   FileUtils.mv(trash_json, new_path)
@@ -7058,6 +7140,7 @@ def draft_entry(path, with_text:)
   media = Dir.exist?(media_dir) ? Dir.children(media_dir).reject { |f| f.start_with?('.') }.sort : []
   {
     'slug' => slug,
+    'year' => File.basename(File.dirname(path)),
     'title' => post_name_for(post),
     'date' => post_time!(post).iso8601,
     'scheduled' => post['scheduled'] == true,
@@ -7091,6 +7174,7 @@ def cmd_drafts(json:, slug: nil)
   end
   if slug
     paths.select! { |f| File.basename(f, '.json') == slug }
+    paths = in_named_year(slug, paths)
     # A reading, so the sentence is about a draft that is not there --
     # not "nothing was written", which is what a failed SAVE says.
     refuse('not_found', t('cli.draft_not_found', slug: slug)) if paths.empty?
@@ -7128,7 +7212,7 @@ def cmd_drafts(json:, slug: nil)
     puts marks.empty? ? line : "#{line}  #{Tui.paint(marks.join(' · '), :yellow)}"
   end
 rescue Refused => e
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 end
 
@@ -7227,7 +7311,7 @@ def props_as_json(slug)
     # call toot or bluesky -- and the slot the schedule dialog would offer
     # a plain draft, so it can offer the same.
     'network' => network&.to_s,
-    'slot' => draft && !post['scheduled'] ? next_publish_slot(slug)&.iso8601 : nil,
+    'slot' => draft && !post['scheduled'] ? next_publish_slot(path)&.iso8601 : nil,
     'addresses' => address_entries(post).map { |kind, value| { 'kind' => kind, 'value' => value } },
     'actions' => actions
   }
@@ -7248,7 +7332,7 @@ def answer_json(abort_code = 'refused', writes: nil)
   JSON_REFUSALS[:enabled] = true
   puts JSON.pretty_generate(writes ? as_the_one_writer(writes) { yield } : yield)
 rescue Refused => e
-  puts JSON.generate('ok' => false, 'error' => e.code, 'message' => e.message)
+  puts JSON.generate({ 'ok' => false, 'error' => e.code, 'message' => e.message }.merge(e.data))
   exit 0
 rescue SystemExit => e
   raise if e.success?
@@ -7352,12 +7436,15 @@ def schedule_as_json(slug, at:, cancel:, compact:, allow_partial:)
       done, warnings = quietly(true, keep_stdout: true) { unschedule_post(path, post, slug, raw: raw) }
       refuse('busy', t('cli.busy_for_program')) unless done
       warnings = without_own_report(warnings, 'cli.unscheduled_label')
+      # Before compaction: it may move the other post of the same slug into
+      # the year this one was named by.
+      own = find_post_path(slug, ask: false) || path
       moved = 0
       if compact
         moved, more = quietly(true, keep_stdout: true) { compact_queue(freed, rest) }
         warnings.concat(without_own_report(more, 'cli.queue_compacted'))
       end
-      acted_answer(find_post_path(slug, ask: false) || path, warnings).merge('position' => nil, 'compacted' => moved)
+      acted_answer(own, warnings).merge('position' => nil, 'compacted' => moved)
     else
       refuse('schedule_needs_at', t('cli.schedule_json_needs_at')) if at.nil?
       # In the SITE's time, whatever zone the moment was said in: an app
@@ -7389,7 +7476,7 @@ def schedule_as_json(slug, at:, cancel:, compact:, allow_partial:)
       refuse('bad_date', t('cli.schedule_date_invalid')) if time.nil?
       refuse('not_future', t('cli.schedule_date_not_future')) if time <= Time.now
       refuse_partial!(post, slug, allow_partial, json: true) unless post['scheduled']
-      others = scheduled_entries(except_slug: slug)
+      others = scheduled_entries(except: path)
       new_path, warnings = quietly(true, keep_stdout: true) { write_scheduled_date(path, post, time, raw: raw) }
       refuse('busy', t('cli.busy_for_program')) if new_path.nil?
       acted_answer(new_path, warnings).merge('position' => others.count { |entry| entry.first <= time } + 1,
@@ -7460,8 +7547,20 @@ def restore_as_json(slug, rebuild:)
       refuse('media_only', t('cli.restore_media_json', slug: slug)) unless trashed_media_dirs(slug).empty?
       refuse('not_found', t('cli.nothing_in_trash', slug: slug).strip)
     end
-    refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: found.size)) if found.size > 1
+    # As the terminal does (pick_among_trashed): a copy nobody can read is
+    # no second candidate -- it can't be restored, and its year is unknown.
+    readable = found.select { |f| post_summary(f) }
+    # Nothing readable at all used to end in a TypeError and a backtrace
+    # where a program reads JSON.
+    refuse('unreadable', t('cli.restore_unreadable_json', slug: slug, path: found.first)) if readable.empty?
+    skipped = readable.any? && readable.size < found.size
+    found = readable if skipped
+    if found.size > 1
+      refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: found.size),
+             'years' => found.map { |f| trashed_year(f) })
+    end
     new_path, warnings = quietly(true, keep_stdout: true) { restore_post(slug, found.first) }
+    warnings.unshift(t('cli.ambiguous_one_readable', slug: slug).strip) if skipped
     warnings = without_own_report(warnings, 'cli.restored_label')
     deployed = rebuild_if_asked(rebuild, warnings)
     acted_answer(new_path, warnings, rebuilt: deployed)
@@ -7752,7 +7851,10 @@ def queue_move_as_json(which, slug, to)
       [entries[i][:slug], "#{File.basename(File.dirname(entries[i][:path]))}/#{entries[i][:slug]}"].include?(slug)
     end
     refuse('not_scheduled', t('cli.schedule_not_scheduled', slug: slug)) if matches.empty?
-    refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: matches.size)) if matches.size > 1
+    if matches.size > 1
+      refuse('ambiguous_slug', t('cli.ambiguous_slug', slug: slug, count: matches.size),
+             'years' => matches.map { |i| File.basename(File.dirname(entries[i][:path])) })
+    end
     index = matches.first
     first_future = entries.index { |entry| entry[:time] > Time.now }
     overdue = ->(i) { first_future.nil? || i < first_future }
@@ -8367,7 +8469,8 @@ def pick_from_list(posts, empty_message, header: nil)
     # (Pavel, #82).
     width = posts.size.to_s.length
     choice = Tui.menu(posts.each_with_index.map { |p, i| "#{(i + 1).to_s.rjust(width)}) #{summary_row(p)}" },
-                      hint: t('cli.menu_hint'), allow_text: true, header: Array(header),
+                      hint: t('cli.menu_hint'), allow_text: true,
+                      header: Array(header),
                       text_prompt: t('cli.enter_number_or_slug'))
     cancel_pick! if choice.nil?
     puts
@@ -9251,7 +9354,7 @@ begin
       json = !ARGV.delete('--json').nil?
       unknown = ARGV.find { |arg| arg.start_with?('--') }
       abort t('cli.drafts_unknown_option', option: unknown) if unknown
-      cmd_drafts(json: json, slug: ARGV.shift)
+      cmd_drafts(json: json, slug: take_slug(ARGV.shift))
     when 'add'
       # Read here rather than inside cmd_add, the way `rebuild` reads --full:
       # the dispatcher is where this file turns a command line into
@@ -9307,7 +9410,7 @@ begin
         args.slice!(at, 2)
       end
       stop.call('needs_slug', t('cli.translate_json_needs_slug')) if json && (args.empty? || args.first.to_s.start_with?('--'))
-      slug = args.shift || (auto ? newest_published_slug : pick_slug_interactively)
+      slug = take_slug(args.shift || (auto ? newest_published_slug : pick_slug_interactively))
       stop.call('not_found', t('cli.auto_no_post')) if auto && slug.to_s.empty?
       lang ||= args.shift unless args.first.to_s.start_with?('--')
       # 🪤 Whatever is still here was not asked for: a typo in `--lang`, a
@@ -9342,9 +9445,9 @@ begin
         # to edit elsewhere and send back as a file saying `edits:`.
         abort t('cli.edit_json_needs_slug') if ARGV.empty?
 
-        cmd_edit_json(ARGV.shift)
+        cmd_edit_json(take_slug(ARGV.shift))
       else
-        slug = ARGV.shift || pick_slug_interactively
+        slug = take_slug(ARGV.shift || pick_slug_interactively)
         cmd_edit(slug)
       end
     when 'props'
@@ -9379,7 +9482,7 @@ begin
         # this skips is the only thing that would ask.
         abort t('cli.props_json_needs_slug') if ARGV.empty?
 
-        slug = ARGV.shift
+        slug = take_slug(ARGV.shift)
         if sets.any?
           props_set_as_json(slug, sets: sets, rebuild: rebuild)
         elsif drop
@@ -9402,7 +9505,7 @@ begin
         # The screen's keys answer these at the terminal.
         abort t('cli.props_flags_need_json') if actions.positive? || yes || rebuild
 
-        slug = ARGV.shift || pick_slug_interactively
+        slug = take_slug(ARGV.shift || pick_slug_interactively)
         cmd_props(slug)
       end
     when 'delete'
@@ -9414,11 +9517,11 @@ begin
       if json
         abort t('cli.delete_json_needs_yes') if !yes || ARGV.empty?
 
-        delete_as_json(ARGV.shift, rebuild: rebuild)
+        delete_as_json(take_slug(ARGV.shift), rebuild: rebuild)
       else
         abort t('cli.delete_yes_needs_json') if yes || rebuild
 
-        slug = ARGV.shift || pick_slug_interactively
+        slug = take_slug(ARGV.shift || pick_slug_interactively)
         cmd_delete(slug)
       end
     when 'restore'
@@ -9429,11 +9532,11 @@ begin
       if json
         # Without a slug the terminal offers what is in the trash; a
         # program is handed the same list.
-        ARGV.empty? ? trash_as_json : restore_as_json(ARGV.shift, rebuild: rebuild)
+        ARGV.empty? ? trash_as_json : restore_as_json(take_slug(ARGV.shift), rebuild: rebuild)
       else
         abort t('cli.restore_rebuild_needs_json') if rebuild
 
-        slug = ARGV.shift || pick_trash_interactively
+        slug = take_slug(ARGV.shift || pick_trash_interactively)
         cmd_restore(slug)
       end
     when 'empty'
@@ -9473,7 +9576,7 @@ begin
       # people who are about to be shown what they picked.
       abort t('cli.publish_yes_needs_slug') if yes && slug.nil?
 
-      slug ||= pick_draft_interactively
+      slug = take_slug(slug || pick_draft_interactively)
       cmd_publish(slug, yes: yes, announce: announce, json: json, allow_partial: allow_partial, compact: compact)
     when 'schedule'
       allow_partial = !ARGV.delete('--allow-partial').nil?
@@ -9490,9 +9593,9 @@ begin
       if json
         abort t('cli.schedule_json_needs_slug') if ARGV.empty?
 
-        schedule_as_json(ARGV.shift, at: at, cancel: cancel, compact: compact, allow_partial: allow_partial)
+        schedule_as_json(take_slug(ARGV.shift), at: at, cancel: cancel, compact: compact, allow_partial: allow_partial)
       else
-        slug = ARGV.shift || pick_draft_interactively
+        slug = take_slug(ARGV.shift || pick_draft_interactively)
         cmd_schedule(slug, allow_partial: allow_partial)
       end
     when 'queue'
@@ -9528,11 +9631,11 @@ begin
         # a flag and names the post, or the dialog is there to ask.
         abort t('cli.unpublish_json_needs_yes') if !yes || ARGV.empty?
 
-        unpublish_as_json(ARGV.shift)
+        unpublish_as_json(take_slug(ARGV.shift))
       else
         abort t('cli.unpublish_yes_needs_json') if yes
 
-        slug = ARGV.shift || pick_published_interactively
+        slug = take_slug(ARGV.shift || pick_published_interactively)
         cmd_unpublish(slug)
       end
     when 'toot', 'bluesky'
@@ -9543,12 +9646,12 @@ begin
       if json
         abort t('cli.toot_json_needs_slug', command: command) if ARGV.empty?
 
-        announce_as_json(ARGV.shift, command == 'toot' ? :mastodon : :bluesky, force: force)
+        announce_as_json(take_slug(ARGV.shift), command == 'toot' ? :mastodon : :bluesky, force: force)
       else
         # "This post is old -- announce it anyway?" is asked at the terminal.
         abort t('cli.toot_force_needs_json', command: command) if force
 
-        slug = ARGV.shift || pick_published_interactively
+        slug = take_slug(ARGV.shift || pick_published_interactively)
         command == 'toot' ? cmd_toot(slug) : cmd_bluesky(slug)
       end
     when 'rebuild'

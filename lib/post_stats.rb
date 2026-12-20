@@ -119,18 +119,65 @@ module PostStats
   # which address is unreadable in both places: fetch_one turns it into a
   # warning naming the post, and doctor into approval_probe_failed, which
   # quotes the message instead of accusing the credentials.
-  # A host the site does NOT say it announces on. Only ever true when the
-  # site names an instance and the post names a different one: with no
-  # instance configured there is nothing to compare against, and the
-  # archive's own URLs are then the only thing that knows where the
-  # announcements live. Compared without scheme or path, because both
-  # spellings turn up in configs written by hand.
+  # A host the site does NOT say it announces on: the site names an
+  # instance and the post names a different one. Compared without scheme,
+  # path, case, a trailing dot or the default port, because every one of
+  # those turns up in configs written by hand. With no instance configured
+  # every toot is foreign: the site went over to Bluesky or to no network at
+  # all, and a Mastodon token left behind is not sent to whatever server one
+  # of the old toots names. It used to be trusted then, as the only thing
+  # that knew where the announcements live (fleet over 1.12.3).
   def foreign_host?(host)
     configured = SiteConfig.get('mastodon', 'instance').to_s
-                           .sub(%r{\Ahttps?://}, '').sub(%r{/.*\z}, '').downcase
-    return false if configured.empty?
+                           .sub(%r{\Ahttps?://}i, '').sub(%r{/.*\z}, '').downcase
+    return true if configured.empty?
 
-    configured != host.to_s.downcase
+    bare = ->(h) { h.to_s.downcase.sub(/:443\z/, '').chomp('.') }
+    bare.(configured) != bare.(host)
+  end
+
+  # An address this engine cannot read is not "foreign": it goes on to
+  # fetch_mastodon, which names it in a warning.
+  def foreign_toot?(url)
+    parsed = parse_toot_url(url)
+    !parsed.nil? && foreign_host?(parsed[:instance])
+  end
+
+  # A toot the moderated refresh does not ask about at all: it sits on a
+  # server the token is never sent to (an account that moved), and without
+  # the token the answer cannot say what was favourited. What an earlier
+  # run published about it stays.
+  def left_alone?(entry)
+    return false if approval.nil?
+
+    entry[:kind] == :mastodon ? foreign_toot?(entry[:key]) : foreign_skeet?(entry[:key])
+  end
+
+  # The Bluesky half of the same thing. A post made by another account --
+  # an earlier one this site announced from, or any account at all once the
+  # site no longer announces on Bluesky -- is read with THIS account's
+  # session, which liked none of its replies: every comment the author
+  # approved back then would be published as rejected. A move to another
+  # PDS or a new handle keeps the DID, so it is not one of these.
+  # Only asked with moderation on; an address that names nobody, or a DID
+  # with no session to compare it with, goes on to fetch_bluesky, which
+  # says what is wrong.
+  def foreign_skeet?(uri)
+    handle = SiteConfig.get('bluesky', 'handle').to_s.strip.delete_prefix('@').downcase
+    return true if handle.empty?
+
+    author = uri.to_s[%r{\Aat://([^/]+)/}, 1].to_s
+    return false if author.empty?
+    return author.downcase != handle unless author.start_with?('did:')
+
+    own = own_bluesky_did
+    !own.nil? && author != own
+  end
+
+  def own_bluesky_did
+    bluesky_session['did']
+  rescue StandardError
+    nil
   end
 
   def parse_toot_url!(url)
@@ -204,12 +251,13 @@ module PostStats
     # author. Without the token the public parts of the thread still
     # answer; the private ones are not this engine's to fetch from a
     # stranger.
+    # With moderation on there is nothing to ask a stranger (left_alone?);
+    # with it off the public answer is all that was ever needed. Either way
+    # fetch_all says it once for the whole run, not once per post.
     stranger = foreign_host?(parsed[:instance])
+    return nil if stranger && approval
+
     token = approval && !stranger ? mastodon_token! : nil
-    if stranger
-      warn "⚠️  #{parsed[:instance]} is not the instance in config/site.yml -- asked without the " \
-           'token, so anything that needs one (a favourite, a follower-only reply) will be missing.'
-    end
     base = "https://#{parsed[:instance]}/api/v1/statuses/#{parsed[:id]}"
     status = JSON.parse(FeedHttp.get(base, bearer: token))
     context = JSON.parse(FeedHttp.get("#{base}/context", bearer: token))
@@ -388,6 +436,9 @@ module PostStats
   # instead of the public AppView, which is the only way post.viewer.like
   # is filled in at all.
   def fetch_bluesky(uri)
+    # Another account's post (foreign_skeet?): what was published stays.
+    return nil if approval && foreign_skeet?(uri)
+
     path = "xrpc/app.bsky.feed.getPostThread?depth=10&uri=#{URI.encode_www_form_component(uri)}"
     data = if approval
              bluesky_authed_get(path)
@@ -650,6 +701,10 @@ module PostStats
   # next *full* refresh, up to a week away. `refresh-sidebar.sh --full`
   # is the way to not wait.
   #
+  # Toots on a server other than the configured one are counted and named
+  # in one line -- on stdout, which cron drops: after an account move this
+  # is how the site is from then on, not a fault to mail every half hour.
+  #
   # Returns { key => { 'stats' => {...}, 'comments' => [...] or nil } }.
   def fetch_all(recent_only: false)
     list = entries
@@ -657,6 +712,13 @@ module PostStats
       cutoff = Time.now - (RECENT_WINDOW_DAYS * 24 * 60 * 60)
       list = list.select { |e| Time.parse(e[:date]) >= cutoff rescue true }
     end
+
+    foreign = list.count { |e| e[:kind] == :mastodon && foreign_toot?(e[:key]) }
+    if foreign.positive?
+      puts I18n.t(approval ? 'stats.foreign_left' : 'stats.foreign_anonymous', count: foreign)
+    end
+    others = approval ? list.count { |e| e[:kind] == :bluesky && foreign_skeet?(e[:key]) } : 0
+    puts I18n.t('stats.bluesky_left', count: others) if others.positive?
 
     list.each_with_object({}) do |entry, acc|
       result = fetch_one(entry)
